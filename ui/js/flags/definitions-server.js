@@ -264,7 +264,7 @@ const FLAG_DEFINITIONS_SERVER = [
 		category: "grammar",
 		type: "text",
 		label: "JSON Schema",
-		desc: "JSON schema to constrain output, e.g. {}",
+		desc: "Constrain output with a JSON schema, such as {}. On llama-server b12853+, chat uses this schema by default when the request has no active tools, request schema, response format, or grammar.",
 		tool: "both",
 	},
 	{
@@ -273,7 +273,7 @@ const FLAG_DEFINITIONS_SERVER = [
 		category: "grammar",
 		type: "path",
 		label: "JSON Schema File",
-		desc: "File containing a JSON schema",
+		desc: "Load a JSON schema from a file to constrain output. On llama-server b12853+, chat uses this schema by default when the request has no active tools, request schema, response format, or grammar.",
 		tool: "both",
 	},
 	{

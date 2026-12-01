@@ -357,6 +357,8 @@
         }
 
         if (benchmarkType === "bench") {
+            const build = /^b(\d+)/.exec(options.binaryTag || "");
+            const rejectsF32 = build && Number(build[1]) < 12854;
             for (const flag of allFlags) {
                 if (!flag || !flag.id || !flag.flag) continue;
                 const value = flags[flag.id];
@@ -375,6 +377,13 @@
                         excluded.push({ label: getFlagLabel(flag), reason: "llama-bench uses one thread setting" });
                     }
                     continue;
+                }
+
+                if (rejectsF32 && value === "f32" && (flag.id === "cache_type_k" || flag.id === "cache_type_v")) {
+                    return {
+                        tool, args, applied, excluded,
+                        error: "F32 KV cache in llama-bench requires llama.cpp b12854 or newer. Choose a different cache type in the benchmark source or update llama.cpp.",
+                    };
                 }
 
                 const didApply = pushFlagArg(args, tool, flag, value);
@@ -624,6 +633,7 @@
             source: getSourceSnapshot(),
             modelCandidates: cachedModels.map(getModelName).filter(Boolean),
             benchmarkType: getSelectedBenchmarkType(),
+            binaryTag: getLatestStatus()?.version,
             flags: getFlags(),
             defaultFlags: getDefaultFlagValues(),
             repetitions: getNumberValue("benchmark-repetitions", 5),
@@ -701,10 +711,10 @@
         const exes = status && status.executables ? status.executables : {};
         setBadge("benchmark-bench-badge", Boolean(exes["llama-bench" + suffix]), "llama-bench");
         setBadge("benchmark-ppl-badge", Boolean(exes["llama-perplexity" + suffix]), "llama-perplexity");
+        renderCommand();
         const runBtn = byId("btn-run-benchmark");
-        if (runBtn && status && status.running) {
-            const tool = status.active_process_tool || "process";
-            runBtn.disabled = tool !== "llama-bench" && tool !== "llama-perplexity";
+        if (runBtn && status?.running && !["llama-bench", "llama-perplexity"].includes(status.active_process_tool)) {
+            runBtn.disabled = true;
         }
     }
 

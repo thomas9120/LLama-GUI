@@ -7,7 +7,7 @@ const FLAG_DEFINITIONS_SPECULATIVE = [
 		category: "speculative",
 		type: "enum",
 		label: "Draft Sampling",
-		desc: "Works with draft-simple and draft-mtp. Default: greedy.",
+		desc: "Probabilistic sampling works with draft-simple and draft-mtp. Inkling 2 draft-dspark also supports it with positive temperature on llama.cpp b12720+. The default is greedy.",
 		tool: "both",
 		default: "greedy",
 		options: [
