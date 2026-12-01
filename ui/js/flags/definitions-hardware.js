@@ -109,7 +109,7 @@ const FLAG_DEFINITIONS_HARDWARE = [
 		category: "gpu",
 		type: "enum",
 		label: "Split Mode",
-		desc: "How to split model across multiple GPUs",
+		desc: "Choose how to split the model across GPUs. Use Layer for Hadamard-folded models because llama.cpp b12779+ rejects Tensor for those models.",
 		tool: "both",
 		options: [
 			{ value: "layer", label: "Layer (default)" },

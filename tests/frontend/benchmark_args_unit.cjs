@@ -73,6 +73,52 @@ function flat(result) {
 }
 
 {
+    const cacheFlags = [
+        { id: "cache_type_k", flag: "-ctk", type: "enum" },
+        { id: "cache_type_v", flag: "-ctv", type: "enum" },
+    ];
+    const options = {
+        flags: cacheFlags,
+        source: { model: "tiny.gguf", flags: { cache_type_k: "f32", cache_type_v: "f32" } },
+    };
+
+    for (const { id } of cacheFlags) {
+        const result = adapter.buildBenchmarkArgs({
+            ...options,
+            binaryTag: "b12853",
+            source: { ...options.source, flags: { [id]: "f32" } },
+        });
+        assert.match(result.error, /F32 KV cache.*b12854/);
+        assert.ok(!flat(result).includes("f32"));
+    }
+
+    for (const binaryTag of ["b12854", "b12855-cuda", "custom", undefined]) {
+        const result = adapter.buildBenchmarkArgs({ ...options, binaryTag });
+        assert.equal(result.error, null);
+        assert.deepEqual(flat(result).slice(2, 6), ["-ctk", "f32", "-ctv", "f32"]);
+    }
+
+    const standard = adapter.buildBenchmarkArgs({
+        ...options,
+        binaryTag: "b12853",
+        source: { ...options.source, flags: { cache_type_k: "f16", cache_type_v: "f16" } },
+    });
+    assert.equal(standard.error, null);
+    assert.deepEqual(flat(standard).slice(2, 6), ["-ctk", "f16", "-ctv", "f16"]);
+
+    const perplexity = adapter.buildBenchmarkArgs({
+        ...options,
+        benchmarkType: "perplexity",
+        binaryTag: "b12853",
+        promptFile: "test.txt",
+        pplCacheTypeK: "f32",
+        pplCacheTypeV: "f32",
+    });
+    assert.equal(perplexity.error, null);
+    assert.equal(flat(perplexity).filter(value => value === "f32").length, 2);
+}
+
+{
     const result = adapter.buildBenchmarkArgs({
         benchmarkType: "bench",
         flags: [

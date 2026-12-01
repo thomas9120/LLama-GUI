@@ -1670,6 +1670,7 @@ async function verifyChatDeletion(page) {
 
 async function verifyBenchmarkActions(page) {
     const baseStatus = await page.evaluate(() => window.LlamaGui.apiClient.fetchJson("/api/status"));
+    let version = "b12853";
     let runtime = null;
     let generation = 600;
     let lines = [];
@@ -1679,7 +1680,7 @@ async function verifyBenchmarkActions(page) {
     const launches = [];
     const stops = [];
     await page.route("**/api/status", route => route.fulfill({ json: {
-        ...baseStatus, running: Boolean(runtime), active_runtime: runtime,
+        ...baseStatus, version, running: Boolean(runtime), active_runtime: runtime,
         active_process_tool: runtime?.tool || "", runtime_generation: generation,
     } }));
     await page.route("**/api/output*", route => {
@@ -1710,10 +1711,27 @@ async function verifyBenchmarkActions(page) {
             ? { status: 500, json: { error: "Dataset unavailable" } }
             : { json: { path: "benchmarks/wiki.test.raw", downloaded: true } });
     });
+    await page.evaluate(() => window.LlamaGui.manager.checkStatus());
+    await selectSection(page, "configure");
+    await page.selectOption("#model-select", "smoke-model.gguf");
+    await page.evaluate(() => window.LlamaGui.flagCore.setFlagValue("cache_type_k", "f32"));
     await selectSection(page, "benchmarking");
+    const run = page.locator("#btn-run-benchmark");
+    const command = page.locator("#benchmark-command-preview");
+    await page.selectOption("#benchmark-source", "current");
+    assert.equal(await run.isDisabled(), true);
+    assert.match(await command.textContent(), /Cannot run: F32 KV cache.*b12854/);
+    version = "b12854";
+    await page.evaluate(async () => {
+        const { benchmarkUi, manager } = window.LlamaGui;
+        await manager.checkStatus();
+        await benchmarkUi.refreshStatus();
+    });
+    assert.match(await command.textContent(), /-ctk f32/);
+    assert.equal(await run.isEnabled(), true);
+
     await page.selectOption("#benchmark-source", "manual");
     await page.selectOption("#benchmark-manual-model", "smoke-model.gguf");
-    const run = page.locator("#btn-run-benchmark");
     const stop = page.locator("#btn-stop-benchmark");
     const output = page.locator("#benchmark-output-terminal");
 
