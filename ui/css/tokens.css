@@ -461,6 +461,148 @@
     --shadow-accent: 0 2px 12px rgba(139, 92, 246, 0.25);
 }
 
+/* Ember — warm charcoal dark with ember-orange accent. */
+:root[data-theme="ember"] {
+    color-scheme: dark;
+    --bg-base: #0e0b09;
+    --bg-surface: #171310;
+    --bg-raised: #1f1a16;
+    --bg-elevated: #28211b;
+    --bg-hover: #322920;
+    --fg: #eadfd3;
+    --fg-muted: #a8988a;
+    --fg-bright: #fdf6ee;
+    --fg-faint: #796c5f;
+    --accent: #ff7a33;
+    --accent-hover: #ff8f52;
+    --accent-text: #ffb27a;
+    --accent-subtle: rgba(255, 122, 51, 0.14);
+    --accent-border: rgba(255, 122, 51, 0.32);
+    --on-accent: #201005;
+    --on-magenta: #1c0d16;
+    --green: #6fdc8c;
+    --green-subtle: rgba(111, 220, 140, 0.13);
+    --green-border: rgba(111, 220, 140, 0.30);
+    --red: #ff6b6b;
+    --red-subtle: rgba(255, 107, 107, 0.13);
+    --red-border: rgba(255, 107, 107, 0.30);
+    --yellow: #ffc24d;
+    --yellow-solid: var(--yellow);
+    --yellow-subtle: rgba(255, 194, 77, 0.13);
+    --yellow-border: rgba(255, 194, 77, 0.30);
+    --favorite: #e08fd8;
+    --favorite-solid: var(--favorite);
+    --favorite-subtle: rgba(224, 143, 216, 0.13);
+    --favorite-border: rgba(224, 143, 216, 0.30);
+    --favorite-wash: rgba(224, 143, 216, 0.04);
+    --favorite-wash-hover: rgba(224, 143, 216, 0.10);
+    --cyan: #4cc3d9;
+    --cyan-subtle: rgba(76, 195, 217, 0.13);
+    --cyan-border: rgba(76, 195, 217, 0.30);
+    --magenta: #b678ff;
+    --magenta-subtle: rgba(182, 120, 255, 0.13);
+    --magenta-border: rgba(182, 120, 255, 0.30);
+    --accent-wash: rgba(255, 122, 51, 0.07);
+    --accent-subtle-hover: rgba(255, 122, 51, 0.20);
+    --gradient-primary: linear-gradient(135deg, #ff7a33 0%, #ffc24d 100%);
+    --red-subtle-hover: rgba(255, 107, 107, 0.20);
+    --border: rgba(255, 255, 255, 0.07);
+    --border-strong: rgba(255, 255, 255, 0.12);
+
+    --inset-xs: rgba(0, 0, 0, 0.16);
+    --inset-sm: rgba(0, 0, 0, 0.26);
+    --inset-md: rgba(0, 0, 0, 0.34);
+    --inset-lg: rgba(0, 0, 0, 0.42);
+    --overlay-raised: rgba(255, 255, 255, 0.03);
+    /* Flipped to a dark sweep: white sits at 2.6:1 on #ff7a33, black at 8.1:1. */
+    --shimmer: rgba(0, 0, 0, 0.22);
+    --scrim: rgba(8, 5, 3, 0.68);
+    --red-fg: #ffb0a8;
+    --yellow-glow: rgba(255, 194, 77, 0.5);
+    --panel-wash: var(--bg-surface);
+
+    --body-gradient-top: rgba(255, 122, 51, 0.07);
+    --body-gradient-bottom: transparent;
+
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.42);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.30);
+    --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.38);
+    --shadow-accent: 0 2px 12px rgba(255, 122, 51, 0.28);
+    --shadow-inset: inset 0 1px 2px rgba(0, 0, 0, 0.22);
+    --shadow-knob: 0 2px 6px rgba(0, 0, 0, 0.36);
+}
+
+/* Pine — deep forest dark with chartreuse accent. */
+:root[data-theme="pine"] {
+    color-scheme: dark;
+    --bg-base: #0a0f0c;
+    --bg-surface: #101714;
+    --bg-raised: #18221c;
+    --bg-elevated: #202d25;
+    --bg-hover: #28362d;
+    --fg: #e0ead9;
+    --fg-muted: #94a68e;
+    --fg-bright: #f2f8ee;
+    --fg-faint: #697c6c;
+    --accent: #b8e34a;
+    --accent-hover: #c8f065;
+    --accent-text: #c6f06a;
+    --accent-subtle: rgba(184, 227, 74, 0.13);
+    --accent-border: rgba(184, 227, 74, 0.30);
+    --on-accent: #131a06;
+    --on-magenta: #1b0f24;
+    --green: #6fe09a;
+    --green-subtle: rgba(111, 224, 154, 0.13);
+    --green-border: rgba(111, 224, 154, 0.30);
+    --red: #ff7a7a;
+    --red-subtle: rgba(255, 122, 122, 0.13);
+    --red-border: rgba(255, 122, 122, 0.30);
+    --yellow: #f0c75e;
+    --yellow-solid: var(--yellow);
+    --yellow-subtle: rgba(240, 199, 94, 0.13);
+    --yellow-border: rgba(240, 199, 94, 0.30);
+    --favorite: #e58fd3;
+    --favorite-solid: var(--favorite);
+    --favorite-subtle: rgba(229, 143, 211, 0.13);
+    --favorite-border: rgba(229, 143, 211, 0.30);
+    --favorite-wash: rgba(229, 143, 211, 0.04);
+    --favorite-wash-hover: rgba(229, 143, 211, 0.10);
+    --cyan: #4fd1c5;
+    --cyan-subtle: rgba(79, 209, 197, 0.13);
+    --cyan-border: rgba(79, 209, 197, 0.30);
+    --magenta: #c9a0f0;
+    --magenta-subtle: rgba(201, 160, 240, 0.13);
+    --magenta-border: rgba(201, 160, 240, 0.30);
+    --accent-wash: rgba(184, 227, 74, 0.06);
+    --accent-subtle-hover: rgba(184, 227, 74, 0.19);
+    --gradient-primary: linear-gradient(135deg, #b8e34a 0%, #4fd1c5 100%);
+    --red-subtle-hover: rgba(255, 122, 122, 0.20);
+    --border: rgba(255, 255, 255, 0.06);
+    --border-strong: rgba(255, 255, 255, 0.11);
+
+    --inset-xs: rgba(0, 0, 0, 0.18);
+    --inset-sm: rgba(0, 0, 0, 0.28);
+    --inset-md: rgba(0, 0, 0, 0.36);
+    --inset-lg: rgba(0, 0, 0, 0.44);
+    --overlay-raised: rgba(255, 255, 255, 0.03);
+    /* Flipped to a dark sweep: white sits at 1.5:1 on #b8e34a, black at 14.1:1. */
+    --shimmer: rgba(0, 0, 0, 0.22);
+    --scrim: rgba(4, 8, 6, 0.66);
+    --red-fg: #ffb3ae;
+    --yellow-glow: rgba(240, 199, 94, 0.5);
+    --panel-wash: var(--bg-surface);
+
+    --body-gradient-top: rgba(184, 227, 74, 0.05);
+    --body-gradient-bottom: transparent;
+
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.42);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.30);
+    --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.38);
+    --shadow-accent: 0 2px 12px rgba(184, 227, 74, 0.22);
+    --shadow-inset: inset 0 1px 2px rgba(0, 0, 0, 0.24);
+    --shadow-knob: 0 2px 6px rgba(0, 0, 0, 0.36);
+}
+
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
         transition-duration: 0s !important;
