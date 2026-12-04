@@ -4,6 +4,58 @@ Track announced llama.cpp changes that may require coordinated Llama-GUI updates
 
 ## Pending
 
+### Flag surface audit, 2026-11-13 → 2026-12-04 - - - Pending
+
+- **Result:** `common/arg.cpp` at b12347 (last audit) and b12992/master differ by three additions and no removals. The 7-day window (Nov 27 → Dec 4) added no CLI flags: b12852 and b12992/master have identical option sets.
+  - Added `--ui-mcp-proxy-allow-private-urls` (server; env `LLAMA_ARG_UI_MCP_PROXY_ALLOW_PRIVATE_URLS`) in `36cd3aff` ([#32633](https://github.com/ggml-org/llama.cpp/pull/32633), Nov 20) — first release **b12580**.
+  - Added `--ui-agent` (server; env `LLAMA_ARG_UI_AGENT`) in `e8906e6b` ([#33004](https://github.com/ggml-org/llama.cpp/pull/33004), Nov 25) — first release **b12726**.
+  - Added `--tts-speaker-text` (TTS example only; not advertised by `llama-server`) in `a68c6136` ([#32330](https://github.com/ggml-org/llama.cpp/pull/32330), Nov 16) — first release **b12452**.
+- **Enum changes:** `--spec-type` gained `draft-dflash2` and `draft-lilicorr` in `32bdc3a8` ([#32016](https://github.com/ggml-org/llama.cpp/pull/32016), Nov 14) — first release **b12377**. `draft-dflash` still auto-detects both from the draft model metadata, so the new values are only needed to force a type.
+- **No changes:** the server cache-type list (`--cache-type-k` / `-ctk` and `-ctv`), `--tools` values, built-in `--chat-template` list, and `common/sampling.{h,cpp}` sampler options are unchanged across the window.
+- **7-day behavior changes:** `--json-schema` / `-j` and `--json-schema-file` / `-jf` now pass the schema into chat parsing (`57577675`, [#31862](https://github.com/ggml-org/llama.cpp/pull/31862), Nov 29) — first release **b12853**. llama-bench `-ctk` / `-ctv` now accept `f32` through the shared KV parser (`9fcc40d3`, [#32831](https://github.com/ggml-org/llama.cpp/pull/32831), Nov 30) — first release **b12854**.
+- **Minor behavior changes, no local action:** `--ignore-eos` with a grammar or JSON schema is rejected at parse time (`955c4e8e`, [#32377](https://github.com/ggml-org/llama.cpp/pull/32377), Nov 17; first release **b12489**). `--tensor-split` / `--fit-target` accept exactly `llama_max_devices()` values (`7804be06`, [#31435](https://github.com/ggml-org/llama.cpp/pull/31435), Nov 16; first release **b12452**). `--split-mode tensor` is rejected for Hadamard-folded models (b12779). The server accepts `repetition_penalty` as an alias for `repeat_penalty` (`c82b7988`, [#33439](https://github.com/ggml-org/llama.cpp/pull/33439), Dec 1).
+
+### Private MCP proxy URLs (`--ui-mcp-proxy-allow-private-urls`) - - - Pending
+
+- **Upstream:** `36cd3aff` ([#32633](https://github.com/ggml-org/llama.cpp/pull/32633), Nov 20), first release **b12580**. Server-only bool, env `LLAMA_ARG_UI_MCP_PROXY_ALLOW_PRIVATE_URLS`. It lets the MCP CORS proxy reach local or private addresses (localhost, LAN, link-local); without it the proxy still refuses them. Only effective with `--ui-mcp-proxy`.
+- **Local status (2026-12-04):** not exposed. Llama-GUI already exposes **UI MCP Proxy** (`webui_mcp_proxy`, `--ui-mcp-proxy`) and links to the built-in Web UI, so users with local/LAN MCP servers have no way to allow them through the proxy.
+- **Recommended handling:** add a dependent bool in the MCP category beside `webui_mcp_proxy`, default off, `introduced_after: "b12579"`. Warn in the command preview when it is set without `--ui-mcp-proxy`, when the build is older than b12580, and when it is enabled on a non-loopback host because anyone who can reach the proxy can then reach the local network. Add launch-args tests for those cases.
+
+### Llama Chat agent mode without server tools (`--ui-agent`) - - - Done (deferred)
+
+- **Upstream:** `e8906e6b` ([#33004](https://github.com/ggml-org/llama.cpp/pull/33004), Nov 25), first release **b12726**. Server-only bool, env `LLAMA_ARG_UI_AGENT`. It enables agent mode in the built-in Llama Chat with only the tools that run in the browser and MCP servers the browser reaches itself; it is not needed with `--agent`, `--tools`, or `--ui-mcp-proxy`.
+- **Local handling:** deferred (2026-12-04). The GUI's own Chat does not read `/props.ui_agent`; the flag only affects llama-server's built-in Llama Chat. Revisit if the **Web UI** link should offer browser-only agent mode; gate at b12726 if added.
+
+### TTS speaker transcript (`--tts-speaker-text`) - - - Done (declined)
+
+- **Upstream:** `a68c6136` ([#32330](https://github.com/ggml-org/llama.cpp/pull/32330), Nov 16), first release **b12452**. `--tts-speaker-text TEXT` is the transcript of `--tts-speaker-file`, for models that need it to clone a voice. It is registered for `LLAMA_EXAMPLE_TTS` only, so `llama-server --help` does not advertise it.
+- **Local handling:** declined (2026-12-04). Llama-GUI has no TTS or audio playback path. Revisit only if audio generation is added.
+
+### DFlash2 and LiliCorr speculative types (`draft-dflash2`, `draft-lilicorr`) - - - Done (no GUI change)
+
+- **Upstream:** `32bdc3a8` ([#32016](https://github.com/ggml-org/llama.cpp/pull/32016), Nov 14), first release **b12377**. `--spec-type` now accepts `draft-dflash2` and `draft-lilicorr` alongside `draft-dflash`. The existing `draft-dflash` value still auto-detects both variants from the draft model metadata; the new values force a specific type and reject a draft that does not match.
+- **Local handling:** no GUI change (2026-12-04). The `spec_type` dropdown keeps Auto, None, Draft Simple, Draft EAGLE-3, Draft DFlash, Draft DSpark, and Draft MTP; `draft-dflash` covers DFlash2 and LiliCorr models. Add the explicit values only if users need to force a type, with a build warning below b12377 and matching updates to `draftSpeculativeTypes` and `hasDraftModelSpeculation`.
+
+### Launch-time JSON schema in chat (`--json-schema` / `--json-schema-file`) - - - Done
+
+- **Upstream:** `57577675` ([#31862](https://github.com/ggml-org/llama.cpp/pull/31862), Nov 29), first release **b12853**. The schema from `--json-schema` / `-j` or `--json-schema-file` / `-jf` is now passed into chat parsing instead of only building an upfront grammar. `/chat/completions` uses it, including reasoning/tool-call templates; llama.cpp drops the schema grammar when the template does not use a grammar. A request-level `response_format` or `json_schema` combined with tools now returns HTTP 400. `--grammar` / `--grammar-file` clear the stored schema, and the last constraint flag wins.
+- **Local handling (2026-12-01):** `definitions-server.js` descriptions for **JSON Schema** and **JSON Schema File** document the b12853+ chat behavior. Llama-GUI never sends `response_format` or a request schema, so the new 400 cannot reject a GUI request; enabling the GUI's Chat tools with a launch-time schema makes llama-server ignore the schema rather than fail. Consider adding the template caveat ("when the model's chat template supports structured output") to those descriptions.
+
+### llama-bench F32 KV cache (`-ctk f32` / `-ctv f32`) - - - Done
+
+- **Upstream:** `9fcc40d3` ([#32831](https://github.com/ggml-org/llama.cpp/pull/32831), Nov 30), first release **b12854**. llama-bench replaced its local cache-type parser with `common_parse_kv_cache_type()`, so `-ctk` / `-ctv` now accept the server's full list, including `f32`. Before b12854, `f32` was rejected.
+- **Local handling (2026-12-01):** `benchmark-ui.js` blocks `f32` for `-ctk` / `-ctv` on builds older than b12854 with an actionable error, and passes it through on b12854+. No other GUI change is needed because the server already accepted `f32`.
+
+### Ignore EOS with grammar or JSON schema (`--ignore-eos`) - - - Done
+
+- **Upstream:** `955c4e8e` ([#32377](https://github.com/ggml-org/llama.cpp/pull/32377), Nov 17), first release **b12489**. `--ignore-eos` is now rejected at argument parse time when a grammar or JSON schema is set. The sampler also rejects banning an EOG token through logit bias while a grammar is active.
+- **Local handling (2026-11-20):** `flag-core.js` blocks the launch on b12489+ and warns on unknown builds when Ignore EOS and a grammar/schema are both set. Llama-GUI has no logit-bias control, so the sampler check cannot be triggered from the GUI.
+
+### Tensor split mode rejected for Hadamard-folded models - - - Done
+
+- **Upstream:** b12779. `--split-mode tensor` / `-sm tensor` is rejected for models with Hadamard-folded weights; use `layer` instead.
+- **Local handling (2026-12-01):** the **Split Mode** description in `definitions-hardware.js` tells users to choose Layer for Hadamard-folded models on b12779+.
+
 ### Flag surface audit, 2026-11-06 → 2026-11-13 - - - Handled
 
 - **Result:** `common/arg.cpp` at window start `bbc2e4b657` (Nov 6; 515 unique option names) and master (Nov 13; 518) differ by two additions and one removal. The remaining deltas are the already-tracked `--moe-cache-cpu-share`, `--ple`, and `--shard`.
@@ -137,4 +189,4 @@ Track announced llama.cpp changes that may require coordinated Llama-GUI updates
 - **Local handling:** Configure → Model exposes an ordered file list before Draft Model, saved as `model_shards`. Both CLI and server emit repeated `--shard` arguments with each path CSV-escaped. Blank lists emit nothing; custom argument warnings recognize `--ple` as UI-managed too. The removed proposal for a shard-count mismatch flag is not exposed.
 - **Compatibility:** b12191's `common/arg.cpp` does not advertise the flag. Temporary `introduced_after: "b12191"` allows known older binaries, including CI's b11515 pin, to lack it; newer and unknown binaries remain strict. Known builds through b12191 show an update warning when either alias is used. Custom builds are allowed for backports. Remove the exemption when the supported binary floor includes this change.
 
-Last checked: 2026-11-13 (flag surface audited `bbc2e4b657` → master; new flags verified against release tags b12261, b12274, b12340, and b12347).
+Last checked: 2026-12-04 (flag surface audited b12347 → b12992/master; new flags verified against release tags b12377, b12452, b12489, b12580, b12726, b12853, and b12854).
