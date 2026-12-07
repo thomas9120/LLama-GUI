@@ -13,6 +13,8 @@
     let tensorBufferTypesState = { buffers: ["CPU"], default: "CPU", detail: "" };
 
     const MOE_EXPERT_OVERRIDE_PATTERN = "blk.*.ffn_.*_exps.weight";
+    const PLE_CPU_OVERRIDE = "per_layer_token_embd=CPU";
+    const PLE_CPU_OFFLOAD_LABEL = "Offload PLE / engram weights to CPU";
 
     function configure(options) {
         dependencies = Object.assign({}, dependencies, options || {});
@@ -203,6 +205,7 @@
 
         if (flag.id === "override_tensor") {
             terms.push("moe", "expert", "experts", "tensor buffer", "cuda", "gpu", "accelerator");
+            terms.push(PLE_CPU_OFFLOAD_LABEL, "ple shards", PLE_CPU_OVERRIDE);
         }
 
         if (Array.isArray(flag.options)) {
@@ -1203,6 +1206,25 @@
         });
         wrap.appendChild(textField);
 
+        const pleControl = document.createElement("div");
+        pleControl.className = "checkbox-group";
+        const pleCheckbox = document.createElement("input");
+        pleCheckbox.type = "checkbox";
+        pleCheckbox.id = "offload-ple-cpu";
+        pleCheckbox.addEventListener("change", () => {
+            const entries = String(getFlagValues()[f.id] ?? "").split(",")
+                .filter(entry => entry && entry !== PLE_CPU_OVERRIDE);
+            // llama.cpp uses the first matching tensor override.
+            if (pleCheckbox.checked) entries.unshift(PLE_CPU_OVERRIDE);
+            textField.value = entries.join(",");
+            getFlagCore().setFlagValue(f.id, textField.value || undefined);
+        });
+        const pleLabel = document.createElement("label");
+        pleLabel.htmlFor = pleCheckbox.id;
+        pleLabel.textContent = PLE_CPU_OFFLOAD_LABEL;
+        pleControl.append(pleCheckbox, pleLabel);
+        wrap.appendChild(pleControl);
+
         const helper = document.createElement("div");
         helper.className = "override-tensor-helper";
 
@@ -1381,6 +1403,9 @@
                 const nextValue = val !== undefined ? String(val) : "";
                 if (!isFlagInputBeingEdited(el, force) && el.value !== nextValue) {
                     el.value = nextValue;
+                }
+                if (f.id === "override_tensor") {
+                    document.getElementById("offload-ple-cpu").checked = nextValue.split(",").includes(PLE_CPU_OVERRIDE);
                 }
                 if (f.sensitive) {
                     syncSensitiveTextInput(el.closest(".sensitive-input-control"), val);

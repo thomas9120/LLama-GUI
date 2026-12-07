@@ -219,6 +219,44 @@ async function verifyShardFileList(page) {
     assert.equal(await inputs.first().inputValue(), "");
 }
 
+async function verifyPleCpuOffload(page) {
+    await selectSection(page, "configure");
+    await page.fill("#config-search", "offload ple");
+    const checkbox = page.getByRole("checkbox", { name: "Offload PLE / engram weights to CPU" });
+    await checkbox.waitFor({ state: "visible" });
+    const input = page.locator("#flag-override_tensor");
+    const pleOverride = "per_layer_token_embd=CPU";
+    const getOverrideArgs = () => page.evaluate(() => window.LlamaGui.flagCore.getLaunchArgs().args
+        .filter(arg => arg[0] === "-ot"));
+
+    assert.equal(await checkbox.isChecked(), false);
+    await checkbox.check();
+    assert.equal(await input.inputValue(), pleOverride);
+    assert.deepEqual(await getOverrideArgs(), [["-ot", pleOverride]]);
+    assert.match(await page.textContent("#command-preview-text"), /-ot per_layer_token_embd=CPU\b/);
+    await checkbox.uncheck();
+    assert.equal(await input.inputValue(), "");
+    assert.deepEqual(await getOverrideArgs(), []);
+
+    const otherOverride = ".*=CUDA0";
+    const combined = `${pleOverride},${otherOverride}`;
+    await input.fill(otherOverride);
+    await checkbox.evaluate(el => el.click());
+    assert.equal(await input.evaluate(el => el === document.activeElement), true);
+    assert.equal(await input.inputValue(), combined);
+    assert.deepEqual(await getOverrideArgs(), [["-ot", combined]]);
+    await checkbox.uncheck();
+    assert.equal(await input.inputValue(), otherOverride);
+    await input.fill(combined);
+    assert.equal(await checkbox.isChecked(), true);
+    await input.fill(otherOverride);
+    assert.equal(await checkbox.isChecked(), false);
+
+    await page.evaluate(override_tensor => window.LlamaGui.flagCore.applyFlagValues({ override_tensor }), combined);
+    assert.equal(await checkbox.isChecked(), true);
+    assert.equal(await input.inputValue(), combined);
+}
+
 async function verifyDraftBatchSize(page) {
     await selectSection(page, "configure");
     await page.fill("#config-search", "draft physical batch");
@@ -4878,6 +4916,7 @@ for (const phase of ["startup", "reload"]) {
 
 for (const [name, verify = name] of [
     ["additional GGUF shard file list", verifyShardFileList],
+    ["PLE CPU offload", verifyPleCpuOffload],
     ["draft physical batch size", verifyDraftBatchSize],
     ["preset imports and safe notifications"],
     ["mirrored launch controls and Configure search"],
