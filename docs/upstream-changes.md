@@ -4,7 +4,22 @@ Track announced llama.cpp changes that may require coordinated Llama-GUI updates
 
 ## Pending
 
-### Flag surface audit, 2026-11-13 → 2026-12-04 - - - Pending
+### Flag surface audit, 2026-12-04 → 2026-12-11 - - - Handled (2026-12-11)
+
+- **Result:** `common/arg.cpp` at b12992 (2026-12-04 audit baseline) and master (b13190 and later) differ by one addition and no removals. Only two commits touched `common/arg.cpp` in the window: `f98f290a` (deprecates `--ui-agent`) and `ab8c2a34` (adds `--service-sock`). The 7-day window added no other CLI flags; `common/sampling.{h,cpp}` and the cache-type, `--spec-type`, `--tools`, and built-in `--chat-template` value lists are unchanged.
+  - Added `--service-sock` (server; env `LLAMA_ARG_SERVICE_SOCK`) in `ab8c2a34` ([#31489](https://github.com/ggml-org/llama.cpp/pull/31489), Dec 10) — first tagged build **b13177**; no published release at audit time (latest **b13171** does not contain it). Router-only; deferred locally (see below).
+  - Deprecated `--ui-agent` (server; env `LLAMA_ARG_UI_AGENT`) in `f98f290a` ([#34107](https://github.com/ggml-org/llama.cpp/pull/34107), Dec 8) — first release **b13111**. Still accepted as a no-op; `/props.ui_agent` removed. See the updated entry below.
+- **Behavior change to existing flags:** `-cms` / `--checkpoint-min-step` now prunes context checkpoints before the `-ctxcp` / `--ctx-checkpoints` list fills: the current task's checkpoints, the last min-step span, and the oldest are kept (`882eca0e`, [#34101](https://github.com/ggml-org/llama.cpp/pull/34101), Dec 8; first release **b13101**). The GUI descriptions remain accurate; `-ctxcp` stays an upper bound.
+- **No changes:** KV cache type list, `--spec-type` enum, `--tools` names, built-in `--chat-template` list, reasoning formats, and sampler options. The server README flag table adds only `--service-sock`.
+- **Non-flag changes, no local action:** media markers use a Jinja bitmask (`8b8de44c`, [#33555](https://github.com/ggml-org/llama.cpp/pull/33555), Dec 4), Cohere Transcribe 2.0 support (`7bc93942`, [#34034](https://github.com/ggml-org/llama.cpp/pull/34034), Dec 11), and `/models/unload?wait=1` (`0a78c1a3`, [#34351](https://github.com/ggml-org/llama.cpp/pull/34351), Dec 11).
+
+### Service socket (`--service-sock`) - - - Deferred (no router mode)
+
+- **Upstream:** `ab8c2a34` ([#31489](https://github.com/ggml-org/llama.cpp/pull/31489), Dec 10). Server-only, env `LLAMA_ARG_SERVICE_SOCK`. PATH must end in `.sock` and is made absolute. In router mode it binds a second HTTP listener on a UNIX socket that serves the router API without the API key plus `/service/status|spawn|stop|logs`; the `llama` wrapper exposes `llama service start|stop|restart|status|run`.
+- **Constraint:** router-only. `llama-server` exits with an error when `--service-sock` is combined with model options (`-m`, `-hf`, ...), and its help text marks the flag "for router server".
+- **Local handling (2026-12-11):** deferred. Llama-GUI launches `llama-server` in single-model mode and exposes no router flags (`--models-dir`, `--models-preset`, `--models-max`, `--models-autoload`, `--models-memory-margin` are all absent), so the flag cannot be used from the GUI and no control is added. Revisit only if router/multi-model support is added; then gate at **b13177** and warn that router mode is required, that model options conflict, and that the socket API bypasses the API key for local users. First tagged build is b13177; no published release contains it yet (latest b13171).
+
+### Flag surface audit, 2026-11-13 → 2026-12-04 - - - Handled
 
 - **Result:** `common/arg.cpp` at b12347 (last audit) and b12992/master differ by three additions and no removals. The 7-day window (Nov 27 → Dec 4) added no CLI flags: b12852 and b12992/master have identical option sets.
   - Added `--ui-mcp-proxy-allow-private-urls` (server; env `LLAMA_ARG_UI_MCP_PROXY_ALLOW_PRIVATE_URLS`) in `36cd3aff` ([#32633](https://github.com/ggml-org/llama.cpp/pull/32633), Nov 20) — first release **b12580**.
@@ -15,16 +30,17 @@ Track announced llama.cpp changes that may require coordinated Llama-GUI updates
 - **7-day behavior changes:** `--json-schema` / `-j` and `--json-schema-file` / `-jf` now pass the schema into chat parsing (`57577675`, [#31862](https://github.com/ggml-org/llama.cpp/pull/31862), Nov 29) — first release **b12853**. llama-bench `-ctk` / `-ctv` now accept `f32` through the shared KV parser (`9fcc40d3`, [#32831](https://github.com/ggml-org/llama.cpp/pull/32831), Nov 30) — first release **b12854**.
 - **Minor behavior changes, no local action:** `--ignore-eos` with a grammar or JSON schema is rejected at parse time (`955c4e8e`, [#32377](https://github.com/ggml-org/llama.cpp/pull/32377), Nov 17; first release **b12489**). `--tensor-split` / `--fit-target` accept exactly `llama_max_devices()` values (`7804be06`, [#31435](https://github.com/ggml-org/llama.cpp/pull/31435), Nov 16; first release **b12452**). `--split-mode tensor` is rejected for Hadamard-folded models (b12779). The server accepts `repetition_penalty` as an alias for `repeat_penalty` (`c82b7988`, [#33439](https://github.com/ggml-org/llama.cpp/pull/33439), Dec 1).
 
-### Private MCP proxy URLs (`--ui-mcp-proxy-allow-private-urls`) - - - Pending
+### Private MCP proxy URLs (`--ui-mcp-proxy-allow-private-urls`) - - - Done (declined)
 
 - **Upstream:** `36cd3aff` ([#32633](https://github.com/ggml-org/llama.cpp/pull/32633), Nov 20), first release **b12580**. Server-only bool, env `LLAMA_ARG_UI_MCP_PROXY_ALLOW_PRIVATE_URLS`. It lets the MCP CORS proxy reach local or private addresses (localhost, LAN, link-local); without it the proxy still refuses them. Only effective with `--ui-mcp-proxy`.
-- **Local status (2026-12-04):** not exposed. Llama-GUI already exposes **UI MCP Proxy** (`webui_mcp_proxy`, `--ui-mcp-proxy`) and links to the built-in Web UI, so users with local/LAN MCP servers have no way to allow them through the proxy.
-- **Recommended handling:** add a dependent bool in the MCP category beside `webui_mcp_proxy`, default off, `introduced_after: "b12579"`. Warn in the command preview when it is set without `--ui-mcp-proxy`, when the build is older than b12580, and when it is enabled on a non-loopback host because anyone who can reach the proxy can then reach the local network. Add launch-args tests for those cases.
+- **Local handling (2026-12-11):** skipped. Llama-GUI keeps exposing **UI MCP Proxy** (`webui_mcp_proxy`, `--ui-mcp-proxy`) but adds no control for the private-address opt-in; users who need it can pass it through custom launch arguments. The flag stays security-sensitive: it lets anyone who can reach the proxy reach localhost, LAN, and link-local addresses, so enabling it on a non-loopback host is unsafe.
+- **Revisit:** only if local or LAN MCP servers become a supported GUI workflow; then add a dependent bool beside `webui_mcp_proxy` with an `introduced_after: "b12579"` gate, preview warnings when it is set without `--ui-mcp-proxy` or below b12580, and a non-loopback-host warning.
 
-### Llama Chat agent mode without server tools (`--ui-agent`) - - - Done (deferred)
+### Llama Chat agent mode without server tools (`--ui-agent`) - - - Done (deprecated upstream)
 
 - **Upstream:** `e8906e6b` ([#33004](https://github.com/ggml-org/llama.cpp/pull/33004), Nov 25), first release **b12726**. Server-only bool, env `LLAMA_ARG_UI_AGENT`. It enables agent mode in the built-in Llama Chat with only the tools that run in the browser and MCP servers the browser reaches itself; it is not needed with `--agent`, `--tools`, or `--ui-mcp-proxy`.
-- **Local handling:** deferred (2026-12-04). The GUI's own Chat does not read `/props.ui_agent`; the flag only affects llama-server's built-in Llama Chat. Revisit if the **Web UI** link should offer browser-only agent mode; gate at b12726 if added.
+- **Deprecated upstream (2026-12-11):** `f98f290a` ([#34107](https://github.com/ggml-org/llama.cpp/pull/34107), Dec 8), first release **b13111**. `--ui-agent` is still accepted but is a deprecated no-op that logs `DEPRECATED: --ui-agent is ignored`; `/props.ui_agent` was removed from the server. Llama Chat now always offers its browser-side tools and MCP servers, so the flag is no longer needed; `--agent` still enables server tools and the MCP proxy.
+- **Local handling:** no GUI change (2026-12-11). Llama-GUI never exposed `--ui-agent` and does not read `/props.ui_agent`; the GUI's own Chat is unaffected. The earlier question about the **Web UI** link is resolved upstream: no flag is needed. Track eventual removal.
 
 ### TTS speaker transcript (`--tts-speaker-text`) - - - Done (declined)
 
@@ -189,4 +205,4 @@ Track announced llama.cpp changes that may require coordinated Llama-GUI updates
 - **Local handling:** Configure → Model exposes an ordered file list before Draft Model, saved as `model_shards`. Both CLI and server emit repeated `--shard` arguments with each path CSV-escaped. Blank lists emit nothing; custom argument warnings recognize `--ple` as UI-managed too. The removed proposal for a shard-count mismatch flag is not exposed.
 - **Compatibility:** b12191's `common/arg.cpp` does not advertise the flag. Temporary `introduced_after: "b12191"` allows known older binaries, including CI's b11515 pin, to lack it; newer and unknown binaries remain strict. Known builds through b12191 show an update warning when either alias is used. Custom builds are allowed for backports. Remove the exemption when the supported binary floor includes this change.
 
-Last checked: 2026-12-04 (flag surface audited b12347 → b12992/master; new flags verified against release tags b12377, b12452, b12489, b12580, b12726, b12853, and b12854).
+Last checked: 2026-12-11 (flag surface audited b12992 → b13190/master; changes verified against release tags b13101, b13111, and b13171, and tagged build b13177 which has no published release yet).
