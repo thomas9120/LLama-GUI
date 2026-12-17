@@ -1584,3 +1584,63 @@ console.log("tools authentication and FP8 cache launch warning tests passed");
     core.setBinaryTag("");
 }
 console.log("Ignore EOS and grammar launch validation tests passed");
+
+{
+    const core = context.window.LlamaGui.flagCore;
+    const reset = () => {
+        core.setCurrentToolValue("llama-server");
+        core.setBinaryTag("");
+        core.replaceFlagValues(vm.runInContext("getDefaultValues()", context));
+    };
+
+    for (const tool of ["llama-server", "llama-cli"]) {
+        reset();
+        core.setCurrentToolValue(tool);
+        const defaultArgs = flatLaunchArgs();
+        assert.ok(!defaultArgs.includes("--moe-cache-fit"), `${tool}: disabled by default`);
+        assert.ok(defaultArgs.includes("-b") && defaultArgs.includes("2048"), `${tool}: default launch keeps -b 2048`);
+        assert.ok(defaultArgs.includes("-ub") && defaultArgs.includes("512"), `${tool}: default launch keeps -ub 512`);
+        assert.ok(defaultArgs.includes("--load-mode") && defaultArgs.includes("auto"), `${tool}: default launch keeps --load-mode auto`);
+
+        core.setFlagValue("moe_cache_fit", true);
+        const autoFitArgs = flatLaunchArgs();
+        assert.ok(autoFitArgs.includes("--moe-cache-fit"), `${tool}: emits --moe-cache-fit when enabled`);
+        assert.ok(!autoFitArgs.includes("-b"), `${tool}: omits default -b 2048 so --moe-cache-fit can tune batch size`);
+        assert.ok(!autoFitArgs.includes("-ub"), `${tool}: omits default -ub 512 so --moe-cache-fit can tune ubatch size`);
+        assert.ok(!autoFitArgs.includes("--load-mode"), `${tool}: omits default --load-mode auto so --moe-cache-fit can pick pinned load mode`);
+
+        core.setMultipleFlagValues({ batch_size: 4096, ubatch_size: 1024, load_mode: "dio" });
+        const customOverrideArgs = flatLaunchArgs();
+        assert.equal(customOverrideArgs[customOverrideArgs.indexOf("-b") + 1], "4096", `${tool}: keeps explicit -b`);
+        assert.equal(customOverrideArgs[customOverrideArgs.indexOf("-ub") + 1], "1024", `${tool}: keeps explicit -ub`);
+        assert.equal(customOverrideArgs[customOverrideArgs.indexOf("--load-mode") + 1], "dio", `${tool}: keeps explicit --load-mode`);
+
+        // --moe-cache-fit reads --fit-target even when --fit is off, while --fit-ctx stays suppressed.
+        core.setMultipleFlagValues({ fit: "off", fit_target: "2048", fit_ctx: 32768 });
+        const fitOffArgs = flatLaunchArgs();
+        assert.equal(fitOffArgs[fitOffArgs.indexOf("-fitt") + 1], "2048", `${tool}: keeps -fitt when fit is off and moe_cache_fit is on`);
+        assert.ok(!fitOffArgs.includes("-fitc"), `${tool}: still omits -fitc when fit is off`);
+
+        core.setFlagValue("moe_cache_fit", false);
+        const bothOffArgs = flatLaunchArgs();
+        assert.ok(!bothOffArgs.includes("-fitt"), `${tool}: omits -fitt when both fit and moe_cache_fit are off`);
+    }
+
+    reset();
+    const moeWarnings = () => core.getLaunchArgs().warnings.filter(warning => String(warning).includes("--moe-cache-fit"));
+    core.setBinaryTag("b13418");
+    core.setFlagValue("moe_cache_fit", true);
+    assert.equal(moeWarnings().length, 1, "b13418 must warn about --moe-cache-fit");
+    core.setBinaryTag("b13419");
+    assert.equal(moeWarnings().length, 0, "b13419 accepts --moe-cache-fit without warning");
+    core.setBinaryTag("custom");
+    assert.equal(moeWarnings().length, 0, "custom builds stay silent for --moe-cache-fit");
+    core.setBinaryTag("b13418");
+    core.setFlagValue("moe_cache_fit", false);
+    core.setFlagValue("custom_args", "--moe-cache-fit");
+    assert.ok(moeWarnings().some(warning => String(warning).includes("PR #34318")), "custom --moe-cache-fit also warns on b13418");
+    assert.ok(core.getLaunchArgs().warnings.some(warning => String(warning).includes("duplicate UI-managed flags") && String(warning).includes("--moe-cache-fit")));
+
+    reset();
+}
+console.log("MoE cache auto-fit launch argument tests passed");

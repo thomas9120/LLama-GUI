@@ -4,6 +4,13 @@ Track announced llama.cpp changes that may require coordinated Llama-GUI updates
 
 ## Pending
 
+### MoE cache auto-fit (`--moe-cache-fit`) - - - Done
+
+- **Upstream:** [ggml-org/llama.cpp#34318](https://github.com/ggml-org/llama.cpp/pull/34318), merged December 17, 2026 as `0c93da0d76cbbb62489684e048407cfeff73bd31` (after **b13418**; no published release tag yet). Boolean flag, default off, both `llama-server` and `llama-cli`, env `LLAMA_ARG_MOE_CACHE_FIT`.
+- **Behavior:** Runs in `common_init_result` before `--fit` and picks unset MoE cache arguments from free device memory, available RAM, and CPUs: CPU expert placement (`-cmoe`), `--moe-cache-mib`, `--load-mode` (`none` / `dio` for pinned host experts on CUDA), `--ubatch-size` / `--batch-size`, and thread caps when `--moe-cache-cpu-share` is set. Dense models and models that fit in VRAM are unchanged. Explicitly passed `-b`, `-ub`, or `--load-mode` values are marked "kept as given" even when equal to upstream defaults, and `--fit-target` controls VRAM headroom even when `--fit off`.
+- **Local handling (2026-12-17):** Exposed as **MoE Cache Auto-Fit** (`moe_cache_fit`, default `false`) in Configure → GPU / Acceleration beside the other MoE cache controls, and mirrored in Quick Launch → Memory & GPU → **Advanced fit options** (with `#quick-fit-summary` reflecting when it is active). While `moe_cache_fit` is enabled, `flag-core.js` omits unchanged GUI defaults for `-b 2048`, `-ub 512`, and `--load-mode auto` so upstream can auto-tune them while preserving any explicit user overrides, and continues emitting `-fitt` even when `-fit off`.
+- **Compatibility:** Temporary `introduced_after: "b13418"` allows known builds through b13418 (including the CI pin) to omit `--moe-cache-fit` in binary compatibility checks; newer and unknown builds remain strict. Known builds through b13418 also show a command-preview warning when `--moe-cache-fit` is emitted. Update `introduced_after` if additional releases publish before the first release containing `0c93da0d`, and remove the exemption once the supported binary floor includes it.
+
 ### Flag surface audit, 2026-12-04 → 2026-12-11 - - - Handled (2026-12-11)
 
 - **Result:** `common/arg.cpp` at b12992 (2026-12-04 audit baseline) and master (b13190 and later) differ by one addition and no removals. Only two commits touched `common/arg.cpp` in the window: `f98f290a` (deprecates `--ui-agent`) and `ab8c2a34` (adds `--service-sock`). The 7-day window added no other CLI flags; `common/sampling.{h,cpp}` and the cache-type, `--spec-type`, `--tools`, and built-in `--chat-template` value lists are unchanged.
