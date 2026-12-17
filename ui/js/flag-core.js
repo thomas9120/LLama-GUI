@@ -645,7 +645,7 @@
         for (const f of getFlags()) {
             if (f.tool !== "both" && f.tool !== toolBase) continue;
             if (f.id === "ngram_mod" || f.id === "ngram_map_k4v" || f.id === "ngram_simple") continue;
-            if (values.fit === "off" && (f.id === "fit_target" || f.id === "fit_ctx")) continue;
+            if (values.fit === "off" && ((f.id === "fit_target" && values.moe_cache_fit !== true) || f.id === "fit_ctx")) continue;
             if (f.id === "kv_unified_per_slot" && values.kv_unified === "disabled") continue;
             if (typeof shouldOmitSpeculativeFlag === "function" && shouldOmitSpeculativeFlag(f, values)) continue;
             if (shouldOmitLegacyLoadFlag(f, values)) continue;
@@ -758,6 +758,18 @@
                 if ((f.id === "mirostat_lr" || f.id === "mirostat_ent") && !isMirostatEnabled(values)) {
                     continue;
                 }
+                // Upstream --moe-cache-fit marks any explicitly passed -b, -ub,
+                // or --load-mode as user-pinned ("kept as given"), even when
+                // set to llama.cpp's own defaults. Omit unchanged GUI defaults
+                // while --moe-cache-fit is enabled so llama.cpp can tune batch
+                // sizes and CUDA pinned-memory load modes automatically.
+                if (values.moe_cache_fit === true && (
+                    (f.id === "batch_size" && Number(val) === 2048)
+                    || (f.id === "ubatch_size" && Number(val) === 512)
+                    || (f.id === "load_mode" && String(val) === "auto")
+                )) {
+                    continue;
+                }
                 if (shouldOmitFlagValue(f, val)) continue;
                 args.push([f.flag, String(val)]);
             }
@@ -810,6 +822,13 @@
             return name === "--shard" || name === "--ple";
         })) {
             warnings.push("Additional GGUF shards / PLE require a newer llama.cpp build containing PR #31185. This build (b12191 or older) does not support --shard / --ple; update llama.cpp before launching.");
+        }
+
+        if (build && Number(build[1]) <= 13418 && args.some(entry => {
+            const name = Array.isArray(entry) ? entry[0] : getCustomArgFlagName(entry);
+            return name === "--moe-cache-fit";
+        })) {
+            warnings.push("MoE Cache Auto-Fit (--moe-cache-fit) requires a newer llama.cpp build containing PR #34318. This build (b13418 or older) does not support --moe-cache-fit; update llama.cpp before launching.");
         }
 
         // FP8 KV cache types entered the shared -ctk/-ctv option list in

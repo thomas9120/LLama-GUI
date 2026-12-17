@@ -266,6 +266,18 @@ const FLAG_DEFINITIONS_HARDWARE = [
 		min: 0,
 	},
 	{
+		id: "moe_cache_fit",
+		flag: "--moe-cache-fit",
+		introduced_after: "b13418",
+		category: "gpu",
+		type: "bool",
+		label: "MoE Cache Auto-Fit",
+		short_desc: "Automatically pick MoE cache size, expert placement, batch sizes, and load mode from free VRAM and RAM.",
+		desc: "Automatically picks unset MoE cache arguments when loading a MoE model that exceeds VRAM: CPU expert placement (-cmoe), GPU cache size (--moe-cache-mib), load mode (--load-mode), physical/logical batch sizes (-ub/-b), and thread caps when a CPU share is set. Explicitly customized settings are kept, and Fit Target Margin (-fitt) controls VRAM headroom even if Auto Fit (-fit) is off. Dense models and models that already fit in VRAM are unchanged. Requires a llama.cpp build newer than b13418 (PR #34318).",
+		tool: "both",
+		default: false,
+	},
+	{
 		id: "moe_cache_cpu_share",
 		flag: "--moe-cache-cpu-share",
 		introduced_after: "b12190",

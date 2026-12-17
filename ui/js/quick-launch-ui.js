@@ -653,18 +653,26 @@
         const fitToggle = document.getElementById("quick-fit-toggle");
         const fitTarget = document.getElementById("quick-fit-target");
         const fitCtx = document.getElementById("quick-fit-ctx");
+        const moeCacheFit = document.getElementById("quick-moe-cache-fit");
         if (fitToggle) fitToggle.value = String(values.fit ?? "on");
         setInputValueUnlessEditing(fitTarget, values.fit_target ?? "");
         setInputValueUnlessEditing(fitCtx, values.fit_ctx ?? "");
+        if (moeCacheFit) {
+            moeCacheFit.checked = values.moe_cache_fit === true;
+            moeCacheFit.indeterminate = values.moe_cache_fit === "";
+        }
 
         const fitSummary = document.getElementById("quick-fit-summary");
         if (fitSummary) {
             const margin = values.fit_target ? `${values.fit_target} MiB` : "llama.cpp default";
             const minimum = values.fit_ctx === undefined || values.fit_ctx === null || values.fit_ctx === ""
                 ? "llama.cpp default" : formatContextLabel(values.fit_ctx);
+            const moeCacheNote = values.moe_cache_fit === true ? " · MoE cache auto-fit on" : "";
             fitSummary.textContent = String(values.fit ?? "on") === "on"
-                ? `Auto Fit: headroom ${margin} · minimum context ${minimum}.`
-                : "Auto Fit is off. Manual memory settings apply.";
+                ? `Auto Fit: headroom ${margin} · minimum context ${minimum}${moeCacheNote}.`
+                : values.moe_cache_fit === true
+                    ? `Auto Fit is off. MoE cache auto-fit on (headroom ${margin}).`
+                    : "Auto Fit is off. Manual memory settings apply.";
         }
 
         const reasoningEffort = document.getElementById("quick-reasoning-effort");
@@ -891,6 +899,10 @@
         on("btn-quick-fit-sync", "click", () => {
             const values = flagCore.getFlagValues();
             flagCore.setFlagValue("fit_ctx", values.ctx_size ?? getDefaultCtxSize(), { quickLaunchFitCtxLinked: true });
+        });
+
+        on("quick-moe-cache-fit", "change", (e) => {
+            flagCore.setFlagValue("moe_cache_fit", e.target.checked);
         });
 
         on("quick-reasoning-effort", "change", (e) => {

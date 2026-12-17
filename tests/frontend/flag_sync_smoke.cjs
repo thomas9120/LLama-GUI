@@ -2587,6 +2587,26 @@ async function runScenario(browser, port, verify) {
                 await page.fill("#flag-moe_cache_cpu_share", "0");
                 assert.doesNotMatch(await page.textContent("#command-preview-text"), /--moe-cache-cpu-share/);
 
+                await page.fill("#config-search", "moe-cache-fit");
+                await page.waitForSelector("#flag-moe_cache_fit", { state: "visible" });
+                await page.check("#flag-moe_cache_fit");
+                await page.waitForFunction(() => window.LlamaGui.flagCore.getFlagValues().moe_cache_fit === true);
+                assert.match(await page.textContent("#command-preview-text"), /--moe-cache-fit(?: |$)/);
+                assert.doesNotMatch(await page.textContent("#command-preview-text"), /(?:^| )--load-mode auto(?: |$)/);
+                assert.equal(await page.isChecked("#quick-moe-cache-fit"), true);
+                assert.match(await page.textContent("#quick-fit-summary"), /MoE cache auto-fit on/);
+                await selectSection(page, "quick-launch");
+                const fitDetails = page.locator("#section-quick-launch .fit-advanced").first();
+                if (!(await fitDetails.evaluate(el => el.open))) {
+                    await fitDetails.locator("> summary").click();
+                }
+                await page.uncheck("#quick-moe-cache-fit");
+                await page.waitForFunction(() => window.LlamaGui.flagCore.getFlagValues().moe_cache_fit === false);
+                assert.doesNotMatch(await page.textContent("#quick-command-preview"), /--moe-cache-fit(?: |$)/);
+                assert.doesNotMatch(await page.textContent("#quick-fit-summary"), /MoE cache auto-fit on/);
+                await selectSection(page, "configure");
+                assert.equal(await page.isChecked("#flag-moe_cache_fit"), false);
+
                 // Typed one key at a time on purpose. Every keystroke writes flag state,
                 // which loops back into restoreFlagInputs(); when that rewrote el.value
                 // unconditionally, type="number" reported the partial "0." as "" and the
