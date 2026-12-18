@@ -824,11 +824,11 @@
             warnings.push("Additional GGUF shards / PLE require a newer llama.cpp build containing PR #31185. This build (b12191 or older) does not support --shard / --ple; update llama.cpp before launching.");
         }
 
-        if (build && Number(build[1]) <= 13418 && args.some(entry => {
+        if (build && Number(build[1]) <= 13433 && args.some(entry => {
             const name = Array.isArray(entry) ? entry[0] : getCustomArgFlagName(entry);
             return name === "--moe-cache-fit";
         })) {
-            warnings.push("MoE Cache Auto-Fit (--moe-cache-fit) requires a newer llama.cpp build containing PR #34318. This build (b13418 or older) does not support --moe-cache-fit; update llama.cpp before launching.");
+            warnings.push("MoE Cache Auto-Fit (--moe-cache-fit) requires a newer llama.cpp build containing PR #34318 (first release b13435). This build (b13433 or older) does not support --moe-cache-fit; update llama.cpp before launching.");
         }
 
         // FP8 KV cache types entered the shared -ctk/-ctv option list in

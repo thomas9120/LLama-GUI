@@ -1628,17 +1628,17 @@ console.log("Ignore EOS and grammar launch validation tests passed");
 
     reset();
     const moeWarnings = () => core.getLaunchArgs().warnings.filter(warning => String(warning).includes("--moe-cache-fit"));
-    core.setBinaryTag("b13418");
+    core.setBinaryTag("b13433");
     core.setFlagValue("moe_cache_fit", true);
-    assert.equal(moeWarnings().length, 1, "b13418 must warn about --moe-cache-fit");
-    core.setBinaryTag("b13419");
-    assert.equal(moeWarnings().length, 0, "b13419 accepts --moe-cache-fit without warning");
+    assert.equal(moeWarnings().length, 1, "b13433 must warn about --moe-cache-fit");
+    core.setBinaryTag("b13435");
+    assert.equal(moeWarnings().length, 0, "b13435 accepts --moe-cache-fit without warning");
     core.setBinaryTag("custom");
     assert.equal(moeWarnings().length, 0, "custom builds stay silent for --moe-cache-fit");
-    core.setBinaryTag("b13418");
+    core.setBinaryTag("b13433");
     core.setFlagValue("moe_cache_fit", false);
     core.setFlagValue("custom_args", "--moe-cache-fit");
-    assert.ok(moeWarnings().some(warning => String(warning).includes("PR #34318")), "custom --moe-cache-fit also warns on b13418");
+    assert.ok(moeWarnings().some(warning => String(warning).includes("PR #34318")), "custom --moe-cache-fit also warns on b13433");
     assert.ok(core.getLaunchArgs().warnings.some(warning => String(warning).includes("duplicate UI-managed flags") && String(warning).includes("--moe-cache-fit")));
 
     reset();
