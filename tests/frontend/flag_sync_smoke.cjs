@@ -726,6 +726,26 @@ async function verifyQuickLaunchPolish(page) {
     assert.equal(await page.locator(".quick-saved-preset").first().getAttribute("aria-pressed"), "true", "reverting inputs restores the preset match");
     await page.fill("#quick-top-p-input", "0.73");
     assert.equal(await page.inputValue("#chat-slider-top-p"), "0.73");
+    await page.locator("#quick-sampling-details > summary").click();
+    assert.equal(await page.locator("#quick-min-p-input").isVisible(), true);
+    await page.fill("#quick-min-p-input", "0.005");
+    assert.equal(await page.locator("#quick-min-p-input").evaluate(el => el.validity.valid), true);
+    assert.equal(await page.evaluate(() => flagCore.getFlagValues().min_p), 0.005);
+    assert.equal(await page.inputValue("#quick-min-p"), "5");
+    assert.equal(await page.locator("#quick-min-p").getAttribute("aria-valuetext"), "0.005");
+    assert.equal(await page.inputValue("#chat-slider-min-p"), "5");
+    assert.equal(await page.textContent("#chat-val-min-p"), "0.005");
+    assert.equal(await page.inputValue("#chat-num-min-p"), "0.005");
+    assert.equal(await page.inputValue("#flag-min_p"), "0.005");
+    assert.equal(await page.locator("#flag-min_p").evaluate(el => el.validity.valid), true);
+    assert.ok((await page.textContent("#quick-command-preview")).includes("--min-p 0.005"));
+    await page.locator("#quick-min-p").evaluate((el) => {
+        el.value = "18";
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    assert.equal(await page.inputValue("#quick-min-p-input"), "0.05");
+    await page.waitForFunction(() => flagCore.getFlagValues().min_p === 0.05);
+    await page.locator("#quick-sampling-details > summary").click();
     await page.locator("#quick-server-settings > summary").focus();
     await page.keyboard.press("Enter");
     assert.equal(await page.locator("#quick-port").isVisible(), true);

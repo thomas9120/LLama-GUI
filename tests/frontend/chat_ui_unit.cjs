@@ -397,6 +397,8 @@ function makeContext({
     return {
         api,
         window: context.window,
+        document: documentStub,
+        vmContext: context,
         chatWindow: context.window.LlamaGui.chatWindow,
         tools: context.window.LlamaGui.chatTools,
         elements,
@@ -2267,6 +2269,96 @@ async function runAbortScenario(action) {
         assert.equal(I.generateConversationTitle(I.state.chatMessages), "Look");
         assert.equal(I.generateConversationTitle([{ role: "user", content: "", attachments: [ref] }]), "Image conversation");
         assert.equal(await I.compactConversation(), false, "unavailable image storage must leave context unchanged");
+    }
+
+    // Min-P piecewise slider scale, adaptive decimal readout, and focused-input guard.
+    {
+        const sharedFlags = { min_p: 0.05 };
+        const ctx = makeContext({
+            fetchImpl: async () => { throw new Error("No request expected"); },
+            flagValues: sharedFlags,
+            extraElementIds: [
+                "btn-chat-send", "btn-chat-stop", "btn-chat-undo", "btn-chat-regenerate", "chat-sys-char-count",
+                "chat-slider-min-p", "chat-val-min-p", "chat-num-min-p",
+            ],
+        });
+        ctx.api.configure({
+            flagCore: {
+                getFlagValues: () => sharedFlags,
+                getSelectedModel: () => "test-model",
+                setFlagValue: (k, v) => { sharedFlags[k] = v; },
+            },
+            confirmAction: async () => true,
+            getLatestStatus: () => ({ running: true, active_process_tool: "llama-server" }),
+            snapshotStatsBaseline: () => {},
+            getApiAuthorizationHeaders: (headers) => headers,
+            switchTab: () => {},
+        });
+        ctx.api.init();
+
+        const stops = vm.runInContext("MIN_P_SLIDER_STOPS", ctx.vmContext);
+        assert.equal(stops[0], 0);
+        assert.equal(stops[5], 0.005);
+        assert.equal(stops[18], 0.05);
+        assert.equal(stops[stops.length - 1], 1);
+        assert.equal(vm.runInContext("valueToSliderStopIndex(MIN_P_SLIDER_STOPS, 0.005)", ctx.vmContext), 5);
+        assert.equal(vm.runInContext("sliderStopToValue(MIN_P_SLIDER_STOPS, 5)", ctx.vmContext), 0.005);
+        assert.equal(vm.runInContext("formatAdaptiveDecimal(0, 2)", ctx.vmContext), "0.00");
+        assert.equal(vm.runInContext("formatAdaptiveDecimal(0.05, 2)", ctx.vmContext), "0.05");
+        assert.equal(vm.runInContext("formatAdaptiveDecimal(0.005, 2)", ctx.vmContext), "0.005");
+        assert.equal(vm.runInContext("formatAdaptiveDecimal(0.0025, 2)", ctx.vmContext), "0.0025");
+
+        const slider = ctx.elements.get("chat-slider-min-p");
+        const readout = ctx.elements.get("chat-val-min-p");
+        const numInput = ctx.elements.get("chat-num-min-p");
+
+        assert.equal(slider.max, String(stops.length - 1));
+        assert.equal(slider.value, "18");
+        assert.equal(readout.textContent, "0.05");
+        assert.equal(slider.getAttribute("aria-valuetext"), "0.05");
+        assert.equal(numInput.value, "0.05");
+
+        // Dragging the piecewise slider to stop 5 selects 0.005 cleanly.
+        slider.value = "5";
+        for (const handler of slider._listeners.input || []) handler({ target: slider });
+        assert.equal(sharedFlags.min_p, 0.005);
+        assert.equal(readout.textContent, "0.005");
+        assert.equal(slider.getAttribute("aria-valuetext"), "0.005");
+        assert.equal(numInput.value, "0.005");
+
+        // Typing "0.0" -> "0.005" while focused must not overwrite the partial text.
+        ctx.document.activeElement = numInput;
+        numInput.value = "0.0";
+        for (const handler of numInput._listeners.input || []) handler({ target: numInput });
+        assert.equal(numInput.value, "0.0", "focused input keeps partial decimal typing");
+        assert.equal(sharedFlags.min_p, 0);
+        numInput.value = "0.005";
+        for (const handler of numInput._listeners.input || []) handler({ target: numInput });
+        assert.equal(numInput.value, "0.005");
+        assert.equal(sharedFlags.min_p, 0.005);
+        assert.equal(slider.value, "5");
+        assert.equal(readout.textContent, "0.005");
+
+        // Between-stop typed precision is preserved without snapping the stored flag.
+        numInput.value = "0.0025";
+        for (const handler of numInput._listeners.input || []) handler({ target: numInput });
+        assert.equal(sharedFlags.min_p, 0.0025);
+        assert.equal(readout.textContent, "0.0025");
+        assert.equal(slider.getAttribute("aria-valuetext"), "0.0025");
+
+        // External state changes still update the focused input when the numeric value differs.
+        sharedFlags.min_p = undefined;
+        ctx.api.refreshSidebarUI();
+        assert.equal(numInput.value, "");
+        sharedFlags.min_p = 0.0025;
+        ctx.api.refreshSidebarUI();
+        assert.equal(numInput.value, "0.0025");
+
+        // Committing an empty input via change restores the active numeric value.
+        numInput.value = "";
+        for (const handler of numInput._listeners.change || []) handler({ target: numInput });
+        assert.equal(numInput.value, "0.0025");
+        ctx.document.activeElement = null;
     }
 
     console.log("chat_ui_unit.cjs: all tests passed");

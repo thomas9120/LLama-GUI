@@ -57,7 +57,7 @@ const FLAG_DEFINITIONS_SAMPLING = [
 		default: 0.05,
 		min: 0,
 		max: 1,
-		step: 0.01,
+		step: 0.001,
 	},
 	{
 		id: "top_n_sigma",
