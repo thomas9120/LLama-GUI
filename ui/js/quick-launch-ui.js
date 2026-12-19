@@ -378,8 +378,18 @@
         return `${num}`;
     }
 
-    function formatSamplerBadgeValue(value, step) {
+    const QUICK_SAMPLER_SLIDER_STOPS = {
+        "quick-min-p": typeof MIN_P_SLIDER_STOPS !== "undefined" ? MIN_P_SLIDER_STOPS : null,
+    };
+
+    function getQuickSliderStops(slider) {
+        const stops = slider ? QUICK_SAMPLER_SLIDER_STOPS[slider.id] : null;
+        return Array.isArray(stops) && stops.length > 0 ? stops : null;
+    }
+
+    function formatSamplerBadgeValue(value, step, options = {}) {
         if (!Number.isFinite(value)) return "—";
+        if (options.adaptive) return formatAdaptiveDecimal(value, options.minDecimals ?? 2);
         if (Number.isInteger(step) || step >= 1) return String(Math.round(value));
         const decimals = Math.max(0, (String(step).split(".")[1] || "").length || 2);
         return value.toFixed(decimals);
@@ -388,25 +398,41 @@
     function updateSamplerSliderVisual(slider, displayValue, options = {}) {
         if (!slider || slider.type !== "range") return;
         const unset = options.unset === true;
+        const stops = getQuickSliderStops(slider);
+        if (stops) {
+            slider.min = "0";
+            slider.max = String(stops.length - 1);
+            slider.step = "1";
+        }
         const min = parseFloat(slider.min || "0");
         const max = parseFloat(slider.max || "100");
         if (unset) slider.value = slider.min || "0";
-        const thumbValue = parseFloat(slider.value);
+        const thumbPos = parseFloat(slider.value);
+        const thumbValue = stops ? sliderStopToValue(stops, thumbPos) : thumbPos;
         const value = Number.isFinite(displayValue) ? displayValue : thumbValue;
-        const fillSource = unset ? min : Number.isFinite(thumbValue) ? thumbValue : value;
+        const fillSource = unset ? min : Number.isFinite(thumbPos) ? thumbPos : min;
         const pct = Number.isFinite(fillSource) && max > min
             ? Math.min(100, Math.max(0, ((fillSource - min) / (max - min)) * 100))
             : 0;
         slider.dataset.unset = String(unset);
         slider.style.setProperty("--fill", `${pct}%`);
+        const step = parseFloat(slider.step || "1");
+        const formatted = unset
+            ? "—"
+            : formatSamplerBadgeValue(value, step, { adaptive: Boolean(stops), minDecimals: 2 });
+        if (stops) {
+            slider.setAttribute("aria-valuetext", unset ? "Default" : formatted);
+        }
         const badge = document.getElementById(`${slider.id}-value`);
         if (badge) {
-            const step = parseFloat(slider.step || "1");
-            badge.textContent = unset ? "—" : formatSamplerBadgeValue(value, step);
+            const outOfRange = stops
+                ? Number.isFinite(value) && (value < stops[0] || value > stops[stops.length - 1])
+                : Number.isFinite(value) && Number.isFinite(thumbValue) && value !== thumbValue;
+            badge.textContent = formatted;
             badge.title = unset
                 ? "Not set; llama.cpp will use its default."
-                : Number.isFinite(value) && Number.isFinite(thumbValue) && value !== thumbValue
-                    ? `Stored value ${formatSamplerBadgeValue(value, step)} is outside this slider's range`
+                : outOfRange
+                    ? `Stored value ${formatted} is outside this slider's range`
                     : "";
         }
     }
@@ -422,7 +448,15 @@
             updateSamplerSliderVisual(slider);
             return;
         }
-        slider.value = String(num);
+        const stops = getQuickSliderStops(slider);
+        if (stops) {
+            slider.min = "0";
+            slider.max = String(stops.length - 1);
+            slider.step = "1";
+            slider.value = String(valueToSliderStopIndex(stops, num));
+        } else {
+            slider.value = String(num);
+        }
         updateSamplerSliderVisual(slider, num);
     }
 
@@ -708,6 +742,7 @@
         applySamplerSliderValue(presencePenalty, values.presence_penalty);
         setInputValueUnlessEditing(document.getElementById("quick-temperature-input"), values.temperature ?? "");
         setInputValueUnlessEditing(document.getElementById("quick-top-p-input"), values.top_p ?? "");
+        setInputValueUnlessEditing(document.getElementById("quick-min-p-input"), values.min_p ?? "");
         setInputValueUnlessEditing(document.getElementById("quick-port"), values.port ?? "");
 
         const profileSummary = document.getElementById("quick-profile-summary");
@@ -819,10 +854,16 @@
             search.dispatchEvent(new Event("input", { bubbles: true }));
             search.focus();
         });
-        for (const [id, flag] of [["quick-port", "port"], ["quick-temperature-input", "temperature"], ["quick-top-p-input", "top_p"]]) {
+        for (const [id, flag] of [
+            ["quick-port", "port"],
+            ["quick-temperature-input", "temperature"],
+            ["quick-top-p-input", "top_p"],
+            ["quick-min-p-input", "min_p"],
+        ]) {
             on(id, "input", e => {
                 const value = e.target.value;
-                flagCore.setFlagValue(flag, value === "" ? undefined : Number(value));
+                const parsed = Number(value);
+                flagCore.setFlagValue(flag, value === "" || !Number.isFinite(parsed) ? undefined : parsed);
             });
         }
 
@@ -1007,20 +1048,26 @@
         };
 
         for (const [elementId, flagId] of Object.entries(quickSamplerFieldMap)) {
-            const applyQuickSamplerValue = debounce((rawValue) => {
+            const applyQuickSamplerValue = debounce((nextValue) => {
+                flagCore.setFlagValue(flagId, nextValue);
+            }, 200);
+            on(elementId, "input", (e) => {
+                const stops = getQuickSliderStops(e.target);
+                const rawValue = e.target.value.trim();
                 let nextValue;
                 if (rawValue === "") {
                     nextValue = undefined;
+                } else if (stops) {
+                    nextValue = sliderStopToValue(stops, rawValue);
                 } else if (flagId === "top_k") {
                     nextValue = parseInt(rawValue, 10);
                 } else {
                     nextValue = parseFloat(rawValue);
                 }
-                flagCore.setFlagValue(flagId, nextValue);
-            }, 200);
-            on(elementId, "input", (e) => {
-                updateSamplerSliderVisual(e.target);
-                applyQuickSamplerValue(e.target.value.trim());
+                updateSamplerSliderVisual(e.target, nextValue);
+                const pairedInput = document.getElementById(`${elementId}-input`);
+                if (pairedInput) pairedInput.value = nextValue === undefined ? "" : String(nextValue);
+                applyQuickSamplerValue(nextValue);
             });
         }
 

@@ -154,9 +154,15 @@
 
             slider.addEventListener("input", () => {
                 if (!I.workspaceMutationAllowed()) return;
-                const raw = parseFloat(slider.value);
-                display.textContent = raw.toFixed(meta.decimals);
-                const val = meta.flag === "top_k" ? parseInt(slider.value, 10) : parseFloat(slider.value);
+                const hasStops = Array.isArray(meta.stops) && meta.stops.length > 0;
+                const val = hasStops
+                    ? sliderStopToValue(meta.stops, slider.value)
+                    : (meta.flag === "top_k" ? parseInt(slider.value, 10) : parseFloat(slider.value));
+                const formatted = hasStops
+                    ? formatAdaptiveDecimal(val, meta.decimals)
+                    : val.toFixed(meta.decimals);
+                display.textContent = formatted;
+                if (hasStops) slider.setAttribute("aria-valuetext", formatted);
                 I.setChatSamplerValue(meta.flag, val);
             });
         }
@@ -171,7 +177,7 @@
                 if (raw && Number.isFinite(parsed) && (!meta.integer || Number.isInteger(parsed))) {
                     I.setChatSamplerValue(meta.flag, parsed);
                 }
-                I.refreshSidebarUI();
+                I.refreshSidebarUI({ forceNumericSync: true });
             });
             input.addEventListener("input", () => {
                 if (!I.workspaceMutationAllowed()) return;

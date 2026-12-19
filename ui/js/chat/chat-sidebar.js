@@ -24,7 +24,8 @@
         return Number.isFinite(num) ? num : null;
     }
 
-    function refreshSidebarUI() {
+    function refreshSidebarUI(options = {}) {
+        const forceNumericSync = options && options.forceNumericSync === true;
         const values = S.flagCore.getFlagValues();
         for (const [sliderId, meta] of Object.entries(CHAT_SAMPLER_SLIDER_MAP)) {
             const slider = document.getElementById(sliderId);
@@ -32,8 +33,18 @@
             if (!slider || !display || meta.fallback === undefined) continue;
             const num = normalizeSamplerNumber(values[meta.flag]);
             const effective = num !== null ? num : meta.fallback;
-            slider.value = effective;
-            display.textContent = effective.toFixed(meta.decimals);
+            if (Array.isArray(meta.stops) && meta.stops.length > 0) {
+                slider.min = "0";
+                slider.max = String(meta.stops.length - 1);
+                slider.step = "1";
+                slider.value = String(valueToSliderStopIndex(meta.stops, effective));
+                const formatted = formatAdaptiveDecimal(effective, meta.decimals);
+                display.textContent = formatted;
+                slider.setAttribute("aria-valuetext", formatted);
+            } else {
+                slider.value = effective;
+                display.textContent = effective.toFixed(meta.decimals);
+            }
         }
         const maxTokensSlider = document.getElementById("chat-slider-max-tokens");
         const maxTokensDisplay = document.getElementById("chat-val-max-tokens");
@@ -55,7 +66,15 @@
             const input = document.getElementById(inputId);
             if (!input) continue;
             const value = normalizeSamplerNumber(values[meta.flag]);
-            input.value = value === null ? "" : String(value);
+            const doc = input.ownerDocument || document;
+            const currentNumeric = normalizeSamplerNumber(input.value);
+            const keepTypedText = !forceNumericSync
+                && Boolean(doc && doc.activeElement === input)
+                && value !== null
+                && currentNumeric === value;
+            if (!keepTypedText) {
+                input.value = value === null ? "" : String(value);
+            }
             input.setAttribute("aria-valuetext", value === null || value === -1 ? "Server default" : String(value));
         }
         const modelIndicator = document.getElementById("chat-active-model");

@@ -49,7 +49,7 @@
 .quick-tuning .fit-advanced[open] > summary { margin-bottom: 10px; }
 .quick-tuning .sampler-slider { gap: 10px; padding: 5px 0 8px; }
 .quick-tuning .quick-sampler-number { width: 85px; min-width: 0; min-height: var(--control-height-sm); padding: 4px 7px; text-align: right; font-family: var(--mono); }
-#quick-temperature-value, #quick-top-p-value { display: none; }
+#quick-temperature-value, #quick-top-p-value, #quick-min-p-value { display: none; }
 #quick-sampling-details .form-group { margin: 14px 0 8px; }
 .quick-disclosure { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); margin-top: 10px; }
 #quick-starter-profiles { margin: 0 0 var(--space-3); }
