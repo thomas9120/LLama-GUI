@@ -19,6 +19,8 @@
     let getQuickTemplateSummaryText = () => "";
     let getAllSamplerPresets = () => [];
     let applySamplerPresetValues = () => {};
+    let detectModelSamplerSettings = async () => ({ ok: false, reason: "unavailable" });
+    let syncDetectButtonState = () => {};
     let loadSamplerPresetStore = () => ({});
     let saveSamplerPresetStore = () => {};
     let normalizeSamplerPresetValues = (values) => values || {};
@@ -59,6 +61,8 @@
         getQuickTemplateSummaryText = options.getQuickTemplateSummaryText || getQuickTemplateSummaryText;
         getAllSamplerPresets = options.getAllSamplerPresets || getAllSamplerPresets;
         applySamplerPresetValues = options.applySamplerPresetValues || applySamplerPresetValues;
+        detectModelSamplerSettings = options.detectModelSamplerSettings || detectModelSamplerSettings;
+        syncDetectButtonState = options.syncDetectButtonState || syncDetectButtonState;
         loadSamplerPresetStore = options.loadSamplerPresetStore || loadSamplerPresetStore;
         saveSamplerPresetStore = options.saveSamplerPresetStore || saveSamplerPresetStore;
         normalizeSamplerPresetValues = options.normalizeSamplerPresetValues || normalizeSamplerPresetValues;
@@ -223,6 +227,12 @@
         const hasPreferredValue = Array.from(quickSelect.options).some((opt) => opt.value === preferredValue);
         quickSelect.value = hasPreferredValue ? preferredValue : "";
         flagCore.setSelectedModelValue(mainSelect.value || "");
+        syncDetectButtonState();
+    }
+
+    function clearSamplerPresetSelection() {
+        const select = document.getElementById("quick-sampler-select");
+        if (select) select.value = "";
     }
 
     function getSelectedSamplerEntry() {
@@ -636,6 +646,7 @@
             quickModelSelect.value = mainModelSelect.value || "";
             flagCore.setSelectedModelValue(mainModelSelect.value || "");
         }
+        syncDetectButtonState();
 
         for (const radio of document.querySelectorAll('input[name="quick-launch-mode"]')) {
             radio.checked = radio.value === tool;
@@ -961,6 +972,19 @@
             refresh();
         });
 
+        on("btn-quick-sampler-detect", "click", async () => {
+            const result = await detectModelSamplerSettings();
+            if (result && result.found) {
+                const moreSamplingKeys = ["top_k", "min_p", "repeat_penalty", "presence_penalty"];
+                const updatedValues = result.appliedValues || result.values || {};
+                if (moreSamplingKeys.some((key) => Object.prototype.hasOwnProperty.call(updatedValues, key))) {
+                    const details = document.getElementById("quick-sampling-details");
+                    if (details) details.open = true;
+                }
+                refresh();
+            }
+        });
+
         on("btn-quick-sampler-save", "click", () => {
             const nameInput = document.getElementById("quick-sampler-name");
             if (!nameInput) return;
@@ -1128,6 +1152,7 @@
         syncModelOptions,
         updateActionButtons,
         refreshSamplerPresetSelect,
+        clearSamplerPresetSelection,
         afterPatch,
         afterApply,
     };

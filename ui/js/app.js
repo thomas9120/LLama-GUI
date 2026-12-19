@@ -84,12 +84,14 @@ const hfDownloadUi = window.LlamaGui.hfDownloadUi;
 if (window.LlamaGui.chatWindow?.isDetachedView?.() !== true) {
 samplerPresets.configure({
     flagCore,
+    fetchJson: apiClient.fetchJson,
     getFlags: () => FLAGS,
     getDefaultFlagValues: getDefaultValues,
     confirmAction: dialogs.confirmAction,
     promptAction: dialogs.promptAction,
     showToast,
     refreshSamplerPresetSelect: (preferredValue) => quickLaunchUi.refreshSamplerPresetSelect(preferredValue),
+    clearSamplerPresetSelection: () => quickLaunchUi.clearSamplerPresetSelection(),
 });
 manager.configure({
     fetchJson: apiClient.fetchJson,
@@ -145,6 +147,8 @@ quickLaunchUi.configure({
     getQuickTemplateSummaryText: chatTemplateSelection.getQuickTemplateSummaryText,
     getAllSamplerPresets: samplerPresets.getAllSamplerPresets,
     applySamplerPresetValues: samplerPresets.applySamplerPresetValues,
+    detectModelSamplerSettings: samplerPresets.detectModelSamplerSettings,
+    syncDetectButtonState: samplerPresets.syncDetectButtonState,
     loadSamplerPresetStore: samplerPresets.loadSamplerPresetStore,
     saveSamplerPresetStore: samplerPresets.saveSamplerPresetStore,
     normalizeSamplerPresetValues: samplerPresets.normalizeSamplerPresetValues,
@@ -444,6 +448,7 @@ flagCore.configure({
         updateServerAddressPreview();
         updateApiEndpoints();
         refreshQuickLaunchUI();
+        samplerPresets.syncDetectButtonState();
         memoryEstimateUi.schedule();
     },
     afterToolChange: syncUiAfterToolChange,

@@ -1,6 +1,9 @@
 """Model file API routes."""
 
-from backend.services import hf_download, model_dir
+import sys
+
+from backend.http import sanitize_error
+from backend.services import gguf_metadata, hf_download, model_dir
 
 
 # Keep the legacy projector folder hidden for existing installations.
@@ -70,3 +73,39 @@ def list_models(request, response, ctx):
         )
 
     response.json(sorted(found, key=lambda item: item["name"].lower()))
+
+
+def detect_model_sampling(request, response, ctx):
+    body = request.body
+    if not isinstance(body, dict):
+        response.error("Request body must be a JSON object.", 400)
+        return
+
+    model_name = body.get("model")
+    if not isinstance(model_name, str) or not model_name.strip():
+        response.error("Select a local GGUF model first.", 400)
+        return
+
+    try:
+        models_dir = model_dir.get_models_dir(ctx)
+    except ValueError as exc:
+        response.error(str(exc), 409)
+        return
+
+    try:
+        result = gguf_metadata.detect_model_sampling(models_dir, model_name)
+    except gguf_metadata.GgufMetadataError as exc:
+        response.error(str(exc), 422)
+        return
+    except FileNotFoundError as exc:
+        response.error(str(exc), 404)
+        return
+    except ValueError as exc:
+        response.error(str(exc), 400)
+        return
+    except Exception as exc:
+        print(f"Error inspecting GGUF sampling metadata for {model_name!r}: {exc}", file=sys.stderr)
+        response.error(sanitize_error(exc, 500), 500)
+        return
+
+    response.json(result)

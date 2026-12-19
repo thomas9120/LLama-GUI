@@ -746,6 +746,30 @@ async function verifyQuickLaunchPolish(page) {
     assert.equal(await page.inputValue("#quick-min-p-input"), "0.05");
     await page.waitForFunction(() => flagCore.getFlagValues().min_p === 0.05);
     await page.locator("#quick-sampling-details > summary").click();
+    assert.equal(await page.locator("#btn-quick-sampler-detect").isDisabled(), false);
+    await page.evaluate(() => flagCore.setMultipleFlagValues({ top_k: 20, presence_penalty: 1.5 }));
+    await page.click("#btn-quick-sampler-detect");
+    await page.waitForFunction(() => flagCore.getFlagValues().min_p === 0.005);
+    assert.equal(await page.locator("#quick-sampling-details").evaluate(el => el.open), true, "detecting min_p opens More sampling settings");
+    assert.equal(await page.evaluate(() => flagCore.getFlagValues().temperature), 1);
+    assert.equal(await page.evaluate(() => flagCore.getFlagValues().top_p), 1);
+    assert.equal(await page.evaluate(() => flagCore.getFlagValues().top_k), 0, "detect disables omitted truncation filters like top_k");
+    assert.equal(await page.evaluate(() => flagCore.getFlagValues().presence_penalty), 0, "detect resets unspecified penalties to defaults");
+    assert.equal(await page.inputValue("#quick-min-p-input"), "0.005");
+    assert.equal(await page.inputValue("#chat-num-min-p"), "0.005");
+    assert.ok((await page.textContent("#quick-command-preview")).includes("--min-p 0.005"));
+    await page.locator("#quick-sampling-details > summary").click();
+
+    // Configure tab also exposes Detect next to Load and writes shared sampler state.
+    await selectSection(page, "configure");
+    await page.evaluate(() => flagCore.setFlagValue("min_p", 0.05));
+    await page.locator('.accordion[data-category-id="sampling"] .accordion-header').click();
+    assert.equal(await page.locator("#btn-config-sampler-detect").isVisible(), true);
+    assert.equal(await page.locator("#btn-config-sampler-detect").isDisabled(), false);
+    await page.click("#btn-config-sampler-detect");
+    await page.waitForFunction(() => flagCore.getFlagValues().min_p === 0.005);
+    assert.equal(await page.inputValue("#flag-min_p"), "0.005");
+    await selectSection(page, "quick-launch");
     await page.locator("#quick-server-settings > summary").focus();
     await page.keyboard.press("Enter");
     assert.equal(await page.locator("#quick-port").isVisible(), true);
@@ -2106,6 +2130,21 @@ async function runScenario(browser, port, verify) {
                     status: 200,
                     contentType: "application/json",
                     body: JSON.stringify(availableModels),
+                });
+                return;
+            }
+            if (pathName === "/api/models/sampling") {
+                const body = JSON.parse(route.request().postData() || "{}");
+                await route.fulfill({
+                    status: 200,
+                    contentType: "application/json",
+                    body: JSON.stringify({
+                        model: body.model || "",
+                        resolved_model: body.model || "",
+                        found: true,
+                        values: { temperature: 1, top_p: 1, min_p: 0.005 },
+                        unmapped_keys: [],
+                    }),
                 });
                 return;
             }

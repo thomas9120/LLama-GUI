@@ -957,6 +957,7 @@ API_ROUTER = (
     .add("GET", "/api/llama/props", metrics_routes.get_props)
     .add("GET", "/api/system-stats", system_stats_routes.get_system_stats)
     .add("GET", "/api/models", models_routes.list_models)
+    .add("POST", "/api/models/sampling", models_routes.detect_model_sampling)
     .add("GET", "/api/app-update-status", git_update_routes.get_status)
     .add("GET", "/api/presets", presets_routes.list_presets)
     .add("POST", "/api/web-search", search_routes.search)

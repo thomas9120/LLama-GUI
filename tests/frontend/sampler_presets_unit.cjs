@@ -26,12 +26,26 @@ const context = {
         Creative: { temperature: 1, top_p: 0.98 },
     },
     document: {
-        createElement: () => ({
-            appendChild: () => {},
-            addEventListener: () => {},
-            classList: { add: () => {}, remove: () => {}, toggle: () => {} },
-            style: {},
-        }),
+        getElementById: () => null,
+        createElement: (tag) => {
+            const children = [];
+            const listeners = {};
+            return {
+                tagName: String(tag || "").toUpperCase(),
+                children,
+                options: children,
+                listeners,
+                appendChild(child) {
+                    children.push(child);
+                    return child;
+                },
+                addEventListener(event, handler) {
+                    listeners[event] = handler;
+                },
+                classList: { add: () => {}, remove: () => {}, toggle: () => {} },
+                style: {},
+            };
+        },
     },
     URL: { createObjectURL: () => "", revokeObjectURL: () => {} },
     Blob: function Blob() {},
@@ -44,20 +58,32 @@ vm.runInContext(source, context, { filename: "ui/js/sampler-presets.js" });
 
 const samplerPresets = context.window.LlamaGui.samplerPresets;
 let appliedPatch = null;
+let selectedModel = "";
+const toasts = [];
+let clearPresetSelectionCalls = 0;
+let nextFetchImpl = async () => ({ found: false, values: {} });
 samplerPresets.configure({
     getFlags: () => [
-        { id: "temperature", category: "sampling" },
-        { id: "top_k", category: "sampling" },
-        { id: "top_p", category: "sampling" },
-        { id: "ctx_size", category: "context" },
+        { id: "temperature", label: "Temperature", category: "sampling" },
+        { id: "top_k", label: "Top-K", category: "sampling" },
+        { id: "top_p", label: "Top-P", category: "sampling" },
+        { id: "min_p", label: "Min-P", category: "sampling" },
+        { id: "ctx_size", label: "Context Size", category: "context" },
     ],
     getDefaultFlagValues: () => ({
         temperature: 0.8,
         top_k: 40,
         top_p: 0.95,
+        min_p: 0.05,
         ctx_size: 4096,
     }),
+    fetchJson: (url, opts) => nextFetchImpl(url, opts),
+    showToast: (message, type) => toasts.push({ message, type }),
+    clearSamplerPresetSelection: () => {
+        clearPresetSelectionCalls += 1;
+    },
     flagCore: {
+        getSelectedModel: () => selectedModel,
         getFlagValues: () => ({
             temperature: 0.2,
             top_k: 12,
@@ -127,7 +153,7 @@ assertJsonEqual(
 samplerPresets.applySamplerPresetValues({ temperature: 0.42 });
 assertJsonEqual(
     appliedPatch,
-    { temperature: 0.42, top_k: 40, top_p: 0.95 },
+    { temperature: 0.42, top_k: 40, top_p: 0.95, min_p: 0.05 },
     "applying a sampler preset should reset missing sampler values to defaults only"
 );
 assert.equal(
@@ -324,4 +350,110 @@ assertJsonEqual(
     "a blank name should be rejected"
 );
 
-console.log("sampler presets unit tests passed");
+// --- detectModelSamplerSettings & Configure Detect button ---
+
+(async () => {
+    const panel = samplerPresets.createSamplerPresetControls();
+    const row = panel.children[1];
+    const buttons = row.children.filter(el => el.tagName === "BUTTON");
+    assert.equal(buttons[0].textContent, "Load");
+    assert.equal(buttons[1].textContent, "Detect");
+    assert.equal(buttons[1].id, "btn-config-sampler-detect");
+    assert.equal(buttons[1].disabled, true, "Detect should be disabled until a local model is selected");
+
+    // 1. Missing model warns without calling fetch
+    let fetchCalls = 0;
+    nextFetchImpl = async () => {
+        fetchCalls += 1;
+        return { found: false, values: {} };
+    };
+    toasts.length = 0;
+    const noModelResult = await samplerPresets.detectModelSamplerSettings();
+    assertJsonEqual(noModelResult, { ok: false, reason: "no_model" });
+    assert.equal(fetchCalls, 0);
+    assert.equal(toasts[0].type, "warning");
+
+    // 2. Selecting a model enables Detect and applies found values while resetting others
+    selectedModel = "pack/model-00002-of-00002.gguf";
+    samplerPresets.syncDetectButtonState();
+    assert.equal(buttons[1].disabled, false, "Detect should enable when a local model is selected");
+
+    appliedPatch = null;
+    clearPresetSelectionCalls = 0;
+    toasts.length = 0;
+    let lastRequest = null;
+    nextFetchImpl = async (url, opts) => {
+        lastRequest = { url, body: JSON.parse(opts.body) };
+        return {
+            model: selectedModel,
+            resolved_model: "pack/model-00001-of-00002.gguf",
+            found: true,
+            values: { temperature: 1, top_p: 1, min_p: 0.005, ctx_size: 99999 },
+        };
+    };
+    const foundResult = await samplerPresets.detectModelSamplerSettings();
+    assert.equal(foundResult.ok, true);
+    assert.equal(foundResult.found, true);
+    assertJsonEqual(lastRequest, {
+        url: "/api/models/sampling",
+        body: { model: "pack/model-00002-of-00002.gguf" },
+    });
+    assertJsonEqual(
+        appliedPatch,
+        { temperature: 1, top_k: 0, top_p: 1, min_p: 0.005 },
+        "detecting GGUF samplers should disable omitted active truncation filters (top_k -> 0) and ignore non-sampling keys"
+    );
+    assert.equal(clearPresetSelectionCalls, 1, "detect should clear the Quick Launch preset dropdown");
+    assert.equal(toasts[0].type, "success");
+    assert.match(toasts[0].message, /Min-P 0\.005/);
+    assert.match(toasts[0].message, /disabled Top-K/);
+    assert.match(toasts[0].message, /\(from shard 1\)/);
+    assert.equal(buttons[1].textContent, "Detect");
+    assert.equal(buttons[1].disabled, false);
+
+    // 2b. Model omitting min_p (e.g. Muse-Glimmer / Gemma) disables min_p to 0
+    appliedPatch = null;
+    toasts.length = 0;
+    nextFetchImpl = async () => ({
+        model: "muse-glimmer.gguf",
+        resolved_model: "muse-glimmer.gguf",
+        found: true,
+        values: { temperature: 1, top_p: 0.95, top_k: 64 },
+    });
+    const noMinPResult = await samplerPresets.detectModelSamplerSettings();
+    assert.equal(noMinPResult.ok, true);
+    assert.equal(noMinPResult.found, true);
+    assertJsonEqual(
+        appliedPatch,
+        { temperature: 1, top_k: 64, top_p: 0.95, min_p: 0 },
+        "detecting a GGUF that omits min_p should disable min_p (0) rather than leaving 0.05 active"
+    );
+    assert.match(toasts[0].message, /disabled Min-P/);
+
+    // 3. No sampling metadata leaves current flags untouched
+    appliedPatch = null;
+    toasts.length = 0;
+    nextFetchImpl = async () => ({ model: selectedModel, resolved_model: selectedModel, found: false, values: {} });
+    const emptyResult = await samplerPresets.detectModelSamplerSettings();
+    assert.equal(emptyResult.ok, true);
+    assert.equal(emptyResult.found, false);
+    assert.equal(appliedPatch, null, "empty GGUF metadata must not overwrite current sampler values");
+    assert.equal(toasts[0].type, "info");
+
+    // 4. Error toast and clean button recovery on failure
+    toasts.length = 0;
+    nextFetchImpl = async () => {
+        throw new Error("File is not a valid GGUF");
+    };
+    const errResult = await samplerPresets.detectModelSamplerSettings();
+    assert.equal(errResult.ok, false);
+    assert.equal(errResult.reason, "error");
+    assert.equal(toasts[0].type, "error");
+    assert.equal(buttons[1].disabled, false);
+    assert.equal(buttons[1].textContent, "Detect");
+
+    console.log("sampler presets unit tests passed");
+})().catch((err) => {
+    console.error(err);
+    process.exit(1);
+});
