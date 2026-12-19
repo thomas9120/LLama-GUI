@@ -7,6 +7,22 @@
     // Survives the panel rebuilds that renderFlags() triggers, so the Configure sampler
     // dropdown does not lose the user's pick on an unrelated re-render.
     let selectedConfigPresetValue = "";
+    let detectInProgress = false;
+    let activeConfigDetectBtn = null;
+    let activeConfigPresetSelect = null;
+
+    const DETECT_READY_TITLE = "Read recommended sampling settings embedded in the selected GGUF file";
+    const DETECT_MISSING_MODEL_TITLE = "Select a local GGUF model to detect sampling settings";
+    // Truncation samplers whose llama.cpp defaults are active filters rather than
+    // neutral/disabled values. When a GGUF embeds general.sampling.* metadata and
+    // omits one of these (e.g. Muse-Glimmer/Gemma omitting min_p, or NemoChonk
+    // omitting top_k), disable the omitted filter instead of leaving llama.cpp's
+    // active default (min_p=0.05, top_k=40, top_p=0.95) enabled.
+    const GGUF_OMITTED_FILTER_DISABLE_VALUES = {
+        top_k: 0,
+        top_p: 1,
+        min_p: 0,
+    };
 
     function configure(options) {
         dependencies = Object.assign({}, dependencies, options || {});
@@ -32,6 +48,120 @@
 
     function getSamplerFlags() {
         return getFlags().filter(f => f.category === "sampling");
+    }
+
+    function getSelectedLocalModel() {
+        const core = getFlagCore();
+        if (core && typeof core.getSelectedModel === "function") {
+            return String(core.getSelectedModel() || "").trim();
+        }
+        return "";
+    }
+
+    function applyDetectButtonState(btn, hasModel) {
+        if (!btn) return;
+        btn.disabled = detectInProgress || !hasModel;
+        btn.textContent = detectInProgress ? "Detecting…" : "Detect";
+        btn.title = hasModel ? DETECT_READY_TITLE : DETECT_MISSING_MODEL_TITLE;
+    }
+
+    function syncDetectButtonState() {
+        const hasModel = Boolean(getSelectedLocalModel());
+        const quickBtn = typeof document !== "undefined" && typeof document.getElementById === "function"
+            ? document.getElementById("btn-quick-sampler-detect")
+            : null;
+        const configBtn = activeConfigDetectBtn || (
+            typeof document !== "undefined" && typeof document.getElementById === "function"
+                ? document.getElementById("btn-config-sampler-detect")
+                : null
+        );
+        applyDetectButtonState(quickBtn, hasModel);
+        applyDetectButtonState(configBtn, hasModel);
+    }
+
+    function formatDetectedSamplerSummary(values) {
+        const samplerFlags = getSamplerFlags();
+        const labelsById = new Map(samplerFlags.map(f => [f.id, f.label || f.id]));
+        const orderedIds = samplerFlags.map(f => f.id).filter(id => Object.prototype.hasOwnProperty.call(values, id));
+        for (const id of Object.keys(values)) {
+            if (!orderedIds.includes(id)) orderedIds.push(id);
+        }
+        return orderedIds
+            .map(id => `${labelsById.get(id) || id} ${values[id]}`)
+            .join(", ");
+    }
+
+    function formatDisabledFilterSummary(disabledIds) {
+        if (!disabledIds || disabledIds.length === 0) return "";
+        const labelsById = new Map(getSamplerFlags().map(f => [f.id, f.label || f.id]));
+        const labels = disabledIds.map(id => labelsById.get(id) || id);
+        return ` · disabled ${labels.join(", ")}`;
+    }
+
+    async function detectModelSamplerSettings() {
+        if (detectInProgress) return { ok: false, reason: "busy" };
+
+        const model = getSelectedLocalModel();
+        if (!model) {
+            showSamplerPresetToast("Select a local GGUF model to detect sampling settings.", "warning");
+            return { ok: false, reason: "no_model" };
+        }
+
+        const fetchJson = dependencies.fetchJson || window.LlamaGui.apiClient?.fetchJson;
+        if (typeof fetchJson !== "function") {
+            showSamplerPresetToast("Could not detect sampling settings: API client unavailable.", "error");
+            return { ok: false, reason: "error", error: "API client unavailable." };
+        }
+
+        detectInProgress = true;
+        syncDetectButtonState();
+        try {
+            const data = await fetchJson("/api/models/sampling", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ model }),
+            });
+            const values = normalizeSamplerPresetValues(data && data.values);
+            const resolvedModel = (data && data.resolved_model) || model;
+            const keys = Object.keys(values);
+            if (keys.length === 0) {
+                showSamplerPresetToast("No sampling metadata found in this GGUF.", "info");
+                return { ok: true, found: false, values: {}, model, resolvedModel };
+            }
+
+            const allowedSamplerIds = new Set(getSamplerFlags().map(f => f.id));
+            const appliedValues = { ...values };
+            const disabledFilters = [];
+            for (const [flagId, disabledValue] of Object.entries(GGUF_OMITTED_FILTER_DISABLE_VALUES)) {
+                if (allowedSamplerIds.has(flagId) && !Object.prototype.hasOwnProperty.call(values, flagId)) {
+                    appliedValues[flagId] = disabledValue;
+                    disabledFilters.push(flagId);
+                }
+            }
+
+            applySamplerPresetValues(appliedValues);
+            selectedConfigPresetValue = "";
+            if (activeConfigPresetSelect) {
+                activeConfigPresetSelect.value = "";
+            }
+            if (typeof dependencies.clearSamplerPresetSelection === "function") {
+                dependencies.clearSamplerPresetSelection();
+            }
+
+            const summary = formatDetectedSamplerSummary(values);
+            const disabledNote = formatDisabledFilterSummary(disabledFilters);
+            const shardNote = resolvedModel && resolvedModel !== model ? " (from shard 1)" : "";
+            showSamplerPresetToast(`Detected from GGUF: ${summary}${disabledNote}${shardNote}`, "success");
+            return { ok: true, found: true, values, appliedValues, disabledFilters, model, resolvedModel };
+        } catch (err) {
+            console.warn("Failed to detect GGUF sampling metadata", err);
+            const message = err && err.message ? err.message : "unknown error";
+            showSamplerPresetToast(`Could not detect sampling settings: ${message}`, "error");
+            return { ok: false, reason: "error", error: message };
+        } finally {
+            detectInProgress = false;
+            syncDetectButtonState();
+        }
     }
 
     function loadSamplerPresetStore() {
@@ -256,6 +386,14 @@
         loadBtn.type = "button";
         loadBtn.textContent = "Load";
 
+        const detectBtn = document.createElement("button");
+        detectBtn.id = "btn-config-sampler-detect";
+        detectBtn.className = "btn btn-sm";
+        detectBtn.type = "button";
+        detectBtn.textContent = "Detect";
+        activeConfigDetectBtn = detectBtn;
+        activeConfigPresetSelect = select;
+
         const saveBtn = document.createElement("button");
         saveBtn.className = "btn btn-sm";
         saveBtn.type = "button";
@@ -362,6 +500,10 @@
             const selected = getSelectedPresetEntry();
             if (!selected) return;
             applySamplerPresetValues(selected.values);
+        });
+
+        detectBtn.addEventListener("click", () => {
+            detectModelSamplerSettings();
         });
 
         saveBtn.addEventListener("click", () => {
@@ -500,6 +642,7 @@
         row.appendChild(select);
         row.appendChild(nameInput);
         row.appendChild(loadBtn);
+        row.appendChild(detectBtn);
         row.appendChild(saveBtn);
         row.appendChild(renameBtn);
         row.appendChild(delBtn);
@@ -510,6 +653,7 @@
         panel.appendChild(importInput);
 
         refreshOptions();
+        syncDetectButtonState();
         return panel;
     }
 
@@ -527,6 +671,8 @@
         renameSamplerPreset,
         getSamplerRenameMessage,
         applySamplerPresetValues,
+        detectModelSamplerSettings,
+        syncDetectButtonState,
         createSamplerPresetControls,
     };
 })();

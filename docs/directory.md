@@ -100,7 +100,7 @@
 
 ### Route Modules (`backend/routes/`)
 
-`API_ROUTER` at the bottom of `backend/app.py` is the authoritative registry: 49 exact routes plus one prefix route, 50 endpoints total. Keep this table in sync with it — a route that is registered but undocumented here is the drift that is hardest to notice.
+`API_ROUTER` at the bottom of `backend/app.py` is the authoritative registry: 50 exact routes plus one prefix route, 51 endpoints total. Keep this table in sync with it — a route that is registered but undocumented here is the drift that is hardest to notice.
 
 | Route | Endpoints |
 |-------|-----------|
@@ -110,7 +110,7 @@
 | `process.py` | `POST /api/launch`, `POST /api/launch/preflight`, `POST /api/presets/fingerprint`, `POST /api/estimate-memory`, generation-bound `POST /api/stop`, `POST /api/send-input`, `POST /api/cleanup-llama`, `GET /api/output`, `GET /api/llama/health`, `GET /api/llama/buffer-types` |
 | `install.py` | `GET /api/backends` — refresh the cached official CUDA/ROCm catalog (`?refresh=1` requests a manual refresh; returns a warning on fallback), `GET /api/releases`, `GET /api/download-progress`, `POST /api/install`, `POST /api/update`, `POST /api/activate-custom` (optional `backend`: `custom` or `custom-02`, defaults to `custom`; optional `bin_dir` selects an executable folder, `null` resets it, omitted retains it) |
 | `metrics.py` | `GET /api/llama/metrics`, `GET /api/llama/slots`, `GET /api/llama/props` — Prometheus proxy and template-capability props |
-| `models.py` | `GET /api/models` — list GGUF files recursively as names relative to the active model root |
+| `models.py` | `GET /api/models` — list GGUF files recursively as names relative to the active model root; `POST /api/models/sampling` — read embedded GGUF `general.sampling.*` metadata for a local model |
 | `model_dir.py` | `POST /api/models-dir` — set or reset the active model root |
 | `presets.py` | `GET /api/presets`, `POST /api/presets` (save), `POST /api/presets/rename`, `POST /api/presets/archive` (bulk archive/restore), `POST /api/presets/shortcut` (Windows shortcut export), `DELETE /api/presets/<name>` (prefix route) |
 | `hf_download.py` | `POST /api/hf/repo-files`, `POST /api/hf/download`, `POST /api/hf/download-cancel`, `GET /api/hf/download-status` |
@@ -132,6 +132,7 @@ Note that `/api/presets/fingerprint` and `/api/estimate-memory` live in `process
 | `official_backends.py` | Official CUDA/ROCm asset discovery, platform/architecture filtering, per-release runtime matching, and persistent catalog fallback |
 | `process_manager.py` | Process launch/stop, output streaming, arg flattening, API target parsing |
 | `hf_download.py` | HF repo listing, file download with cancel, path validation |
+| `gguf_metadata.py` | Minimal stdlib GGUF v2/v3 header reader for `general.sampling.*` metadata and split shard 1 resolution |
 | `model_dir.py` | Active model-root validation, metadata, and merged atomic config persistence |
 | `web_search.py` | DuckDuckGo (`ddgs`) and optional SearXNG search, HTML-to-text, page fetching |
 | `tunnel.py` | Cloudflare tunnel lifecycle, binary download, status polling |
