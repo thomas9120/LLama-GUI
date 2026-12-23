@@ -1644,3 +1644,148 @@ console.log("Ignore EOS and grammar launch validation tests passed");
     reset();
 }
 console.log("MoE cache auto-fit launch argument tests passed");
+
+{
+    const core = context.window.LlamaGui.flagCore;
+    const defaults = vm.runInContext("getDefaultValues()", context);
+    const build = (flags, tool = "llama-server", tag = "") => {
+        core.setBinaryTag(tag);
+        return core.buildLaunchArgs({ tool, flags });
+    };
+    const flat = result => Array.from(result.args.flat());
+    const diskFlagNames = ["--cache-disk", "--cache-disk-max-size", "--cache-disk-min-tokens"];
+    const hasDiskFlag = (result, name) => flat(result).includes(name);
+    const diskWarnings = result => Array.from(result.warnings).filter(warning => String(warning).includes("b13372"));
+
+    for (const tool of ["llama-server", "llama-cli"]) {
+        const result = build(defaults, tool);
+        assert.equal(result.error, null);
+        for (const name of diskFlagNames) assert.ok(!hasDiskFlag(result, name), `${tool}: disk cache is inert by default`);
+        assert.ok(!Object.hasOwn(defaults, "cache_disk"));
+        assert.ok(!Object.hasOwn(defaults, "cache_disk_max_size"));
+        assert.ok(!Object.hasOwn(defaults, "cache_disk_min_tokens"));
+    }
+
+    const configured = { cache_disk: "  /tmp/prompt cache  ", cache_disk_max_size: 4096, cache_disk_min_tokens: 2048 };
+    const cli = build(configured, "llama-cli");
+    assert.equal(cli.error, null);
+    for (const name of diskFlagNames) assert.ok(!hasDiskFlag(cli, name), "llama-cli omits every disk-cache control");
+    const server = build(configured);
+    assert.equal(server.error, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(server.args)), [
+        ["--cache-disk", "/tmp/prompt cache"],
+        ["--cache-disk-max-size", "4096"],
+        ["--cache-disk-min-tokens", "2048"],
+    ], "GUI emits the long path flag, trims it, and preserves definition order");
+
+    for (const directory of ["", "   ", undefined, null]) {
+        const result = build({ cache_disk: directory, cache_disk_max_size: 0, cache_disk_min_tokens: -1 });
+        assert.equal(result.error, null, "dependent values are not validated without a directory");
+        for (const name of diskFlagNames) assert.ok(!hasDiskFlag(result, name));
+        assert.equal(diskWarnings(result).length, 0);
+    }
+    const blankNumerics = build({ cache_disk: "/cache", cache_disk_max_size: "", cache_disk_min_tokens: null });
+    assert.equal(blankNumerics.error, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(blankNumerics.args)), [["--cache-disk", "/cache"]]);
+
+    for (const [id, value, expected] of [
+        ["cache_disk_max_size", -1, "-1"], ["cache_disk_max_size", 4096, "4096"],
+        ["cache_disk_max_size", "4096", "4096"], ["cache_disk_max_size", " 4096 ", "4096"],
+        ["cache_disk_min_tokens", 0, "0"], ["cache_disk_min_tokens", "-0", "0"],
+        ["cache_disk_min_tokens", 2048, "2048"], ["cache_disk_min_tokens", " 2048 ", "2048"],
+    ]) {
+        assert.equal(core.validateDiskCacheNumericFlag(id, value), "", `${id}=${value} passes validator`);
+        const result = build({ cache_disk: "/cache", [id]: value });
+        assert.equal(result.error, null, `${id}=${value} is valid`);
+        const flag = id === "cache_disk_max_size" ? "--cache-disk-max-size" : "--cache-disk-min-tokens";
+        assert.equal(flat(result)[flat(result).indexOf(flag) + 1], expected);
+    }
+
+    for (const [id, values] of [
+        ["cache_disk_max_size", [0, "-0", -2, -1.5, 1.5, true, false, " ", "abc", Infinity, NaN, "999999999999999999999"]],
+        ["cache_disk_min_tokens", [-1, -0.5, 1.5, true, false, " ", "abc", Infinity, NaN, "999999999999999999999"]],
+    ]) {
+        for (const value of values) {
+            assert.ok(core.validateDiskCacheNumericFlag(id, value), `${id}=${String(value)} fails validator`);
+            const result = build({ cache_disk: "/cache", [id]: value });
+            assert.ok(result.error, `${id}=${String(value)} must block launch`);
+            assert.equal(result.errorField, id);
+        }
+    }
+
+    const ramWarning = result => Array.from(result.warnings).some(warning => String(warning).includes("Prompt Cache Disk Directory requires"));
+    for (const cacheRam of [0, "0", 0.0]) {
+        const result = build({ cache_disk: "/cache", cache_ram: cacheRam });
+        assert.ok(ramWarning(result), `cache_ram=${cacheRam} warns`);
+        assert.ok(hasDiskFlag(result, "--cache-disk"), "the configured disk flag is still emitted");
+    }
+    for (const cacheRam of [-1, "", "   ", undefined, null, false]) {
+        assert.equal(ramWarning(build({ cache_disk: "/cache", cache_ram: cacheRam })), false, `blank/unlimited cache_ram=${String(cacheRam)} does not warn`);
+    }
+    assert.equal(ramWarning(build({ cache_disk: "/cache", cache_ram: 0 }, "llama-cli")), false, "llama-cli does not emit disk-cache RAM warnings");
+
+    core.setBinaryTag("");
+    core.setCurrentToolValue("llama-server");
+    core.setSelectedModelValue("");
+    core.replaceFlagValues(defaults);
+}
+console.log("disk prompt cache launch argument tests passed");
+
+{
+    const core = context.window.LlamaGui.flagCore;
+    const build = (flags, tag = "b13371") => {
+        core.setBinaryTag(tag);
+        return core.buildLaunchArgs({ tool: "llama-server", flags });
+    };
+    const diskWarnings = result => Array.from(result.warnings).filter(warning => String(warning).includes("PR #32303"));
+
+    for (const flags of [
+        { cache_disk: "/cache" },
+        { cache_disk: "/cache", cache_disk_max_size: 4096 },
+        { cache_disk: "/cache", cache_disk_min_tokens: 0 },
+    ]) {
+        assert.equal(diskWarnings(build(flags)).length, 1, "UI-managed disk flags warn on b13371");
+    }
+    for (const custom of [
+        "--cache-disk /cache", "-cdisk /cache", "-cdisk=/cache",
+        "--cache-disk-max-size 4096", "--cache-disk-min-tokens 2048",
+        "--cache_disk /cache", "--cache_disk_max_size 4096", "--cache_disk_min_tokens 2048",
+    ]) {
+        const result = build({ custom_args: custom });
+        assert.equal(diskWarnings(result).length, 1, `${custom} warns on b13371`);
+    }
+    const alias = build({ custom_args: "-cdisk /cache" });
+    assert.ok(Array.from(alias.warnings).some(warning => String(warning).includes("duplicate UI-managed flags") && String(warning).includes("-cdisk")));
+    assert.equal(diskWarnings(build({ custom_args: "--alias -cdisk" })).length, 0, "a quoted flag-like value is not a disk-cache flag");
+    assert.equal(diskWarnings(build({ custom_args: "--alias -cdisk --cache-disk-max-size 4096" })).length, 1, "scanning resumes after the alias value");
+
+    for (const tag of ["b13372", "b13372-cuda", "b99999", "custom", ""]) {
+        assert.equal(diskWarnings(build({ cache_disk: "/cache" }, tag)).length, 0, `${tag || "unknown"} does not warn`);
+    }
+
+    core.setBinaryTag("");
+    core.setCurrentToolValue("llama-server");
+    core.setSelectedModelValue("");
+    core.replaceFlagValues(vm.runInContext("getDefaultValues()", context));
+    core.applyFlagValues({ cache_disk: " /cache ", cache_disk_max_size: 4096, cache_disk_min_tokens: 2048 });
+    const saved = JSON.parse(JSON.stringify(vm.runInContext("buildCurrentPresetData()", context)));
+    assert.equal(saved.flags.cache_disk, " /cache ");
+    assert.equal(saved.flags.cache_disk_max_size, 4096);
+    assert.equal(saved.flags.cache_disk_min_tokens, 2048);
+    core.applyFlagValues({});
+    context.window.LlamaGui.presets.applyPresetData(saved);
+    assert.equal(core.getFlagValues().cache_disk, " /cache ");
+    assert.equal(core.getFlagValues().cache_disk_max_size, 4096);
+    assert.equal(core.getFlagValues().cache_disk_min_tokens, 2048);
+    assert.ok(core.getLaunchArgs().args.some(entry => Array.isArray(entry) && entry[0] === "--cache-disk" && entry[1] === "/cache"));
+    core.setFlagValue("cache_disk", undefined);
+    assert.equal(core.getFlagValues().cache_disk_max_size, 4096, "clearing the path preserves dependent state");
+    assert.equal(core.getFlagValues().cache_disk_min_tokens, 2048);
+    const cleared = core.getLaunchArgs();
+    assert.equal(cleared.error, null);
+    assert.ok(!cleared.args.flat().includes("--cache-disk"));
+    assert.ok(!cleared.args.flat().includes("--cache-disk-max-size"));
+    assert.ok(!cleared.args.flat().includes("--cache-disk-min-tokens"));
+    core.replaceFlagValues(vm.runInContext("getDefaultValues()", context));
+}
+console.log("disk prompt cache compatibility and preset tests passed");

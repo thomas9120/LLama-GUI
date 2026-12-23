@@ -477,7 +477,8 @@ function getPathPickerRequest(flag) {
 }
 
 async function browseForPathFlag(flag) {
-    const result = await apiClient.fetchJson("/api/select-file", {
+    const endpoint = flag.picker === "folder" ? "/api/select-folder" : "/api/select-file";
+    const result = await apiClient.fetchJson(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(getPathPickerRequest(flag)),

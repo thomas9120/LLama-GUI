@@ -502,8 +502,9 @@
     }
 
     function getLaunchValidationState(args) {
-        const state = { host: "127.0.0.1", tools: false, proxy: false, config: "", json: "", hasKey: false, allow: false, ignoreEos: false, hasGrammar: false };
+        const state = { host: "127.0.0.1", tools: false, proxy: false, config: "", json: "", hasKey: false, allow: false, ignoreEos: false, hasGrammar: false, usesDiskCache: false };
         const grammarFlags = ["--grammar", "--grammar-file", "-j", "--json-schema", "-jf", "--json-schema-file"];
+        const diskCacheFlags = new Set(["--cache-disk", "-cdisk", "--cache-disk-max-size", "--cache-disk-min-tokens"]);
         const valueFlags = new Set(["--host", "--tools", "--tools-runtime", "--mcp-servers-config", "--mcp-servers-json", "--api-key", "--api-key-file", "--alias", "-m", "--model", "-hf", "--hf-repo", "-mu", "--model-url", "-p", "--prompt", "-sys", "--system-prompt", ...grammarFlags]);
         for (const flag of getFlags()) {
             if (flag.type === "bool") continue;
@@ -516,6 +517,7 @@
             const token = String(Array.isArray(entry) ? entry[0] : entry);
             const name = getCustomArgFlagName(token);
             const normalizedName = name.startsWith("--") ? name.replaceAll("_", "-") : name;
+            if (diskCacheFlags.has(normalizedName)) state.usesDiskCache = true;
             const eq = token.indexOf("=");
             let value = Array.isArray(entry) ? String(entry[1] ?? "") : eq > 0 ? token.slice(eq + 1) : "";
             if (!Array.isArray(entry) && eq < 0 && typeof args[i + 1] === "string"
@@ -624,6 +626,29 @@
         return Boolean(match) && Number(match[1]) >= 10875;
     }
 
+    function isDiskCacheIntegerValue(value) {
+        if (typeof value === "boolean" || (typeof value !== "number" && typeof value !== "string")) return false;
+        if (typeof value === "string") {
+            const trimmed = value.trim();
+            if (!trimmed || !/^-?\d+$/.test(trimmed)) return false;
+        }
+        return Number.isSafeInteger(Number(value));
+    }
+
+    function validateDiskCacheNumericFlag(flagId, value) {
+        if (flagId !== "cache_disk_max_size" && flagId !== "cache_disk_min_tokens") return "";
+        if (value === undefined || value === null || value === "") return "";
+        const isInteger = isDiskCacheIntegerValue(value);
+        const numeric = isInteger ? Number(value) : NaN;
+        const inRange = flagId === "cache_disk_max_size"
+            ? numeric === -1 || numeric > 0
+            : numeric >= 0;
+        if (isInteger && inRange) return "";
+        return flagId === "cache_disk_max_size"
+            ? "Prompt Cache Disk Limit (MiB) must be -1 or a positive integer; 0 and values below -1 are not supported."
+            : "Prompt Cache Disk Min Tokens must be a non-negative integer.";
+    }
+
     function buildLaunchArgs(state) {
         const args = [];
         const warnings = [];
@@ -641,15 +666,29 @@
             return { args, error: "Unsupported llama.cpp tool.", warnings };
         }
         const toolBase = tool.replace("llama-", "");
+        const cacheDiskDir = String(values.cache_disk || "").trim();
+        const cacheRam = values.cache_ram;
+        const cacheRamDisabled = cacheRam !== undefined && cacheRam !== null
+            && typeof cacheRam !== "boolean"
+            && String(cacheRam).trim() !== "" && Number(cacheRam) === 0;
+        if (toolBase === "server" && cacheDiskDir && cacheRamDisabled) {
+            warnings.push("Prompt Cache Disk Directory requires Prompt Cache RAM Limit to be non-zero (-1 for unlimited or a positive MiB value); llama.cpp ignores the disk cache when the prompt cache is disabled.");
+        }
 
         for (const f of getFlags()) {
             if (f.tool !== "both" && f.tool !== toolBase) continue;
             if (f.id === "ngram_mod" || f.id === "ngram_map_k4v" || f.id === "ngram_simple") continue;
+            if (!cacheDiskDir && (f.id === "cache_disk_max_size" || f.id === "cache_disk_min_tokens")) continue;
             if (values.fit === "off" && ((f.id === "fit_target" && values.moe_cache_fit !== true) || f.id === "fit_ctx")) continue;
             if (f.id === "kv_unified_per_slot" && values.kv_unified === "disabled") continue;
             if (typeof shouldOmitSpeculativeFlag === "function" && shouldOmitSpeculativeFlag(f, values)) continue;
             if (shouldOmitLegacyLoadFlag(f, values)) continue;
             const val = values[f.id];
+
+            if (f.id === "cache_disk") {
+                if (cacheDiskDir) args.push([f.flag, cacheDiskDir]);
+                continue;
+            }
 
             if (f.id === "spec_type") {
                 const specType = getCombinedSpeculativeType(values);
@@ -694,6 +733,15 @@
                 continue;
             }
             if (val === undefined || val === null || val === "") continue;
+
+            if (f.id === "cache_disk_max_size" || f.id === "cache_disk_min_tokens") {
+                const error = validateDiskCacheNumericFlag(f.id, val);
+                if (error) {
+                    return { args, env: environment.env, error, errorField: f.id, warnings };
+                }
+                args.push([f.flag, String(Number(val))]);
+                continue;
+            }
 
             if (f.type === "bool") {
                 if (val === true && !f.flag.startsWith("--no-")) {
@@ -817,6 +865,11 @@
         }
 
         const build = /^b(\d+)/.exec(binaryTag);
+        const validation = getLaunchValidationState(args);
+        if (build && Number(build[1]) <= 13371 && validation.usesDiskCache) {
+            warnings.push("Disk prompt caching requires llama.cpp b13372 or newer (PR #32303). This build (b13371 or older) does not support --cache-disk; update llama.cpp before launching.");
+        }
+
         if (build && Number(build[1]) <= 12191 && args.some(entry => {
             const name = Array.isArray(entry) ? entry[0] : getCustomArgFlagName(entry);
             return name === "--shard" || name === "--ple";
@@ -842,7 +895,6 @@
             warnings.push("FP8 KV cache (f8_e4m3) requires llama.cpp b12274 or newer. This build does not support it; choose another cache type or update llama.cpp.");
         }
 
-        const validation = getLaunchValidationState(args);
         if (validation.ignoreEos && validation.hasGrammar) {
             const error = "Turn off Ignore EOS (--ignore-eos) or remove the grammar or JSON schema. llama.cpp b12489 and newer reject this combination.";
             if (build && Number(build[1]) >= 12489) return { args, env: environment.env, error, warnings };
@@ -1016,6 +1068,7 @@
         shouldOmitFlagValue,
         isValidGpuLayersValue,
         normalizeGpuLayersValue,
+        validateDiskCacheNumericFlag,
         parseCustomLaunchArgs,
         parseEnvironmentVariables,
         hasSensitiveCustomArgs,

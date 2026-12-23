@@ -195,6 +195,7 @@
 
         const terms = [
             flag.flag,
+            ...(flag.aliases || []),
             flag.label,
             flag.id,
             flag.desc,
@@ -878,16 +879,24 @@
             getFlagCore().setPathFlagValue(f.id, textField.value || undefined);
         });
         const browseBtn = document.createElement("button");
+        browseBtn.type = "button";
         browseBtn.className = "btn btn-sm";
         browseBtn.textContent = "Browse";
         browseBtn.addEventListener("click", async () => {
+            const previousValue = textField.value;
+            browseBtn.disabled = true;
             try {
                 const selectedPath = await dependencies.browseForPathFlag(f);
-                if (!selectedPath) return;
+                // A preset load, reset or edit supersedes the open picker.
+                if (!selectedPath || !textField.isConnected || textField.value !== previousValue) return;
                 textField.value = selectedPath;
                 getFlagCore().setPathFlagValue(f.id, selectedPath);
+                textField.focus();
             } catch (e) {
-                dependencies.showStatus("error", "Failed to select file: " + e.message);
+                const pickerKind = f.picker === "folder" ? "folder" : "file";
+                dependencies.showStatus("error", `Failed to select ${pickerKind}: ` + e.message);
+            } finally {
+                browseBtn.disabled = false;
             }
         });
         input.appendChild(textField);
@@ -1344,6 +1353,8 @@
     function restoreFlagInputs(options) {
         const force = Boolean(options && options.force);
         const values = getFlagValues();
+        const core = getFlagCore();
+        const cacheDiskActive = String(values.cache_disk || "").trim() !== "";
         const environmentInput = document.getElementById("environment-variables");
         if (environmentInput) {
             if (force || document.activeElement !== environmentInput) environmentInput.value = values.custom_env ?? "";
@@ -1384,6 +1395,14 @@
             }
             if (!el) continue;
             if (f.id === "kv_unified_per_slot") el.disabled = values.kv_unified === "disabled";
+            if (f.id === "cache_disk_max_size" || f.id === "cache_disk_min_tokens") {
+                el.disabled = !cacheDiskActive;
+                const error = cacheDiskActive && core && typeof core.validateDiskCacheNumericFlag === "function"
+                    ? core.validateDiskCacheNumericFlag(f.id, val)
+                    : "";
+                el.setCustomValidity(error);
+                el.setAttribute("aria-invalid", String(Boolean(error)));
+            }
             if (f.type === "bool") {
                 el.checked = val === true;
                 el.indeterminate = val === "";
