@@ -235,6 +235,16 @@ duplicate warnings. The existing native picker uses the model folder and GGUF
 filter for `model_shards`. Known builds through b12191 show an update warning
 when shard arguments are used; empty lists emit nothing.
 
+Configure → Context & Memory also exposes the experimental disk prompt cache directly
+after **Prompt Cache RAM Limit**: directory (`cache_disk`, `--cache-disk` / `-cdisk`),
+MiB limit (`cache_disk_max_size`), and minimum tokens (`cache_disk_min_tokens`). These
+server-only controls default to blank/omitted. The directory uses the folder picker and
+starts at the application root; numeric dependents remain stored but are disabled and
+not emitted or validated while the directory is blank. Active numeric values are
+strictly validated, an explicit zero RAM cache limit warns, and known builds through
+b13371 warn that b13372 or newer (PR #32303) is required. See `upstream-changes.md` for
+the temporary compatibility exemption.
+
 Manager consumers use `window.LlamaGui.manager`; each concern owns its mutable state
 in a separate closure. The package-only `window.LlamaGui._managerInternal` holds
 named method groups and injected dependencies, with no shared domain-state bag.
@@ -493,7 +503,7 @@ Each flag has:
 - **`text`**: Free-form text input.
 - **`text_list`**: One value per line; emits the same CLI flag once for each value.
 - **`path_list`**: Ordered file rows with Browse/Add/Remove; stores an array and emits a repeated CLI flag with each path CSV-escaped for llama.cpp.
-- **`path`**: Text input with native file picker "Browse" button (tkinter).
+- **`path`**: Text input with native file picker "Browse" button (tkinter). Optional `picker: "folder"` metadata uses the native directory picker instead; `purpose` remains the flag id.
 - **`enum`**: Dropdown select from a predefined options list.
 - **`multi_enum`**: Multiple checkboxes for selecting zero or more values. Supports an `all` shortcut and `risk: "high"` badges with warnings for dangerous options (e.g., shell command execution).
 

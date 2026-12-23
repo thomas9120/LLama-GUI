@@ -339,6 +339,7 @@ const facadeKeyContracts = {
         "supportsLoadModeOnly",
         "supportsNativeReasoningEffort",
         "updateCommandPreview",
+        "validateDiskCacheNumericFlag",
     ],
     apiClient: ["fetchJson"],
     dialogs: ["confirmAction", "promptAction"],

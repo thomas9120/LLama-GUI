@@ -4,6 +4,12 @@ Track announced llama.cpp changes that may require coordinated Llama-GUI updates
 
 ## Pending
 
+### Disk prompt cache (`--cache-disk`, `--cache-disk-max-size`, `--cache-disk-min-tokens`) - - - Done
+
+- **Upstream:** [ggml-org/llama.cpp#32303](https://github.com/ggml-org/llama.cpp/pull/32303), commit `571cefad`; first published release **b13372**. The flags persist prompts evicted from the RAM prompt cache in an experimental on-disk cache and reload compatible entries automatically, including after restart. The CI binary pin (`b11515`) does not contain these flags.
+- **Local handling (2026-12-23):** Exposed three server-only controls in Configure → Context & Memory directly after **Prompt Cache RAM Limit**: **Prompt Cache Disk Directory** (`cache_disk`, with `-cdisk` alias and native folder picker), **Prompt Cache Disk Limit (MiB)** (`cache_disk_max_size`), and **Prompt Cache Disk Min Tokens** (`cache_disk_min_tokens`). All default to blank/omitted. The directory is trimmed and must already exist; numeric dependents stay stored but are disabled, omitted, and not validated while it is blank. Active values require a disk limit of `-1` or a positive integer and a non-negative minimum-token count. An explicit RAM cache limit of `0` emits a warning while preserving the configured disk arguments.
+- **Compatibility:** Temporary `introduced_after: "b13371"` allows known builds through b13371 (including the CI pin) to omit these flags in binary compatibility checks; b13372 and newer, and unknown builds, remain strict. Known builds through b13371 also show a command-preview warning when any disk-cache flag or alias is emitted, including underscore variants and custom args. Remove the exemption and old-build warning once the supported binary floor includes b13372.
+
 ### MoE cache auto-fit (`--moe-cache-fit`) - - - Done
 
 - **Upstream:** [ggml-org/llama.cpp#34318](https://github.com/ggml-org/llama.cpp/pull/34318), merged December 17, 2026 as `0c93da0d76cbbb62489684e048407cfeff73bd31`; first published release **b13435**. Earlier published releases b13432 and b13433 were built before `0c93da0d` and do not contain the flag. Boolean flag, default off, both `llama-server` and `llama-cli`, env `LLAMA_ARG_MOE_CACHE_FIT`.

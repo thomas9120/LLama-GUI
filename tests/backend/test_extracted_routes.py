@@ -4256,6 +4256,35 @@ class ExtractedRouteTests(unittest.TestCase):
                         {"selected": expected, "path": native_result},
                     )
 
+    def test_folder_picker_route_cache_disk_uses_root_and_default_title(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = make_context(tmp)
+            selected = str(ctx.paths.root / "prompt-cache")
+            cases = (
+                ({"purpose": "cache_disk"}, "Select Folder"),
+                ({"purpose": "cache_disk", "title": "Select Prompt Cache Disk Directory"}, "Select Prompt Cache Disk Directory"),
+                ({"purpose": "slot_save_path"}, "Select Folder"),
+            )
+            for body, expected_title in cases:
+                with self.subTest(body=body):
+                    response = DummyResponse()
+                    with mock.patch.object(
+                        file_picker.file_picker,
+                        "select_folder_in_native_dialog",
+                        return_value=selected,
+                    ) as select_folder:
+                        file_picker.select_folder(
+                            Request("POST", "/api/select-folder", "", {}, body=body),
+                            response,
+                            ctx,
+                        )
+
+                    select_folder.assert_called_once_with(
+                        title=expected_title,
+                        initial_dir=ctx.paths.root,
+                    )
+                    self.assertEqual(response.payload, {"selected": True, "path": selected})
+
     def test_folder_picker_route_sanitizes_native_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = make_context(tmp)

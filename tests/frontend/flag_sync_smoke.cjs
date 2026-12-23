@@ -219,6 +219,182 @@ async function verifyShardFileList(page) {
     assert.equal(await inputs.first().inputValue(), "");
 }
 
+async function verifyDiskPromptCache(page) {
+    await selectSection(page, "configure");
+    const search = async query => {
+        await page.fill("#config-search", query);
+        await page.waitForTimeout(250);
+    };
+    await search("context & memory");
+    await page.waitForSelector("#flag-cache_ram", { state: "visible" });
+    const order = await page.locator('.accordion[data-category-id="context"] .flag-row')
+        .evaluateAll(rows => rows.map(row => row.dataset.flagId));
+    const cacheRamIndex = order.indexOf("cache_ram");
+    assert.deepEqual(order.slice(cacheRamIndex, cacheRamIndex + 5), [
+        "cache_ram", "cache_disk", "cache_disk_max_size", "cache_disk_min_tokens", "ctx_checkpoints",
+    ], "disk controls sit directly after the RAM prompt cache");
+
+    for (const query of ["disk", "prompt cache disk", "-cdisk"]) {
+        await search(query);
+        await page.waitForSelector("#flag-cache_disk", { state: "visible" });
+    }
+    await search("prompt cache disk");
+    await page.waitForSelector("#flag-cache_disk_max_size", { state: "visible" });
+    assert.equal(await page.locator("#flag-cache_disk_max_size").isDisabled(), true);
+    assert.equal(await page.locator("#flag-cache_disk_min_tokens").isDisabled(), true);
+
+    let folderSelection = { selected: false, path: "" };
+    const folderRequests = [];
+    let pickerGate = null;
+    let releasePicker = null;
+    await page.route("**/api/select-folder", async route => {
+        folderRequests.push(route.request().postDataJSON());
+        if (pickerGate) await pickerGate;
+        await route.fulfill({ json: folderSelection });
+    });
+    const diskRow = page.locator('.flag-row[data-flag-id="cache_disk"]');
+    const browseDisk = diskRow.getByRole("button", { name: "Browse", exact: true });
+    let pickerResponse = page.waitForResponse("**/api/select-folder");
+    await browseDisk.click();
+    await pickerResponse;
+    await page.waitForFunction(() => !document.querySelector('.flag-row[data-flag-id="cache_disk"] button').disabled);
+    assert.equal(await page.inputValue("#flag-cache_disk"), "", "picker cancellation preserves a blank directory");
+
+    folderSelection = { selected: true, path: "/tmp/prompt cache" };
+    pickerResponse = page.waitForResponse("**/api/select-folder");
+    await browseDisk.click();
+    await pickerResponse;
+    await page.waitForFunction(() => window.LlamaGui.flagCore.getFlagValues().cache_disk === "/tmp/prompt cache");
+    assert.equal(folderRequests.at(-1).purpose, "cache_disk");
+    assert.equal(await page.locator("#flag-cache_disk_max_size").isDisabled(), false);
+    assert.equal(await page.locator("#flag-cache_disk_min_tokens").isDisabled(), false);
+    assert.ok((await page.textContent("#command-preview-text")).includes('--cache-disk "/tmp/prompt cache"'));
+
+    folderSelection = { selected: false, path: "" };
+    pickerResponse = page.waitForResponse("**/api/select-folder");
+    await browseDisk.click();
+    await pickerResponse;
+    await page.waitForFunction(() => !document.querySelector('.flag-row[data-flag-id="cache_disk"] button').disabled);
+    assert.equal(await page.inputValue("#flag-cache_disk"), "/tmp/prompt cache", "cancellation preserves an existing directory");
+
+    await page.fill("#flag-cache_disk_max_size", "4096");
+    await page.waitForFunction(() => window.LlamaGui.flagCore.getFlagValues().cache_disk_max_size === 4096);
+    await page.fill("#flag-cache_disk_min_tokens", "2048");
+    await page.waitForFunction(() => window.LlamaGui.flagCore.getFlagValues().cache_disk_min_tokens === 2048);
+    assert.match(await page.textContent("#command-preview-text"), /--cache-disk-max-size 4096/);
+    assert.match(await page.textContent("#command-preview-text"), /--cache-disk-min-tokens 2048/);
+
+    await page.fill("#flag-cache_disk_max_size", "0");
+    await page.waitForFunction(() => document.querySelector("#flag-cache_disk_max_size")?.getAttribute("aria-invalid") === "true");
+    assert.equal(await page.locator("#flag-cache_disk_max_size").evaluate(input => input.checkValidity()), false);
+    assert.match(await page.textContent("#command-preview-text"), /Cannot launch:.*Disk Limit/);
+    await page.fill("#flag-cache_disk_min_tokens", "-1");
+    await page.waitForFunction(() => document.querySelector("#flag-cache_disk_min_tokens")?.getAttribute("aria-invalid") === "true");
+    assert.equal(await page.locator("#flag-cache_disk_min_tokens").evaluate(input => input.checkValidity()), false);
+
+    // Clearing the directory clears active inline errors and blocking status while preserving stored values.
+    const dependentValues = await page.evaluate(() => {
+        const values = window.LlamaGui.flagCore.getFlagValues();
+        return { max: values.cache_disk_max_size, min: values.cache_disk_min_tokens };
+    });
+    await page.fill("#flag-cache_disk", "");
+    await page.waitForFunction(() => window.LlamaGui.flagCore.getFlagValues().cache_disk === undefined);
+    assert.equal(await page.locator("#flag-cache_disk_max_size").isDisabled(), true);
+    assert.equal(await page.locator("#flag-cache_disk_min_tokens").isDisabled(), true);
+    assert.deepEqual(await page.evaluate(() => {
+        const values = window.LlamaGui.flagCore.getFlagValues();
+        return { max: values.cache_disk_max_size, min: values.cache_disk_min_tokens };
+    }), dependentValues, "clearing the path retains dependent preset values");
+    assert.doesNotMatch(await page.textContent("#command-preview-text"), /--cache-disk|Cannot launch/);
+    assert.equal(await page.locator("#custom-launch-args-status").textContent(), "");
+    assert.equal(await page.locator("#flag-cache_disk_max_size").getAttribute("aria-invalid"), "false");
+    assert.equal(await page.locator("#flag-cache_disk_min_tokens").getAttribute("aria-invalid"), "false");
+    assert.equal(await page.locator("#flag-cache_disk_max_size").evaluate(input => input.checkValidity()), true);
+    assert.equal(await page.locator("#flag-cache_disk_min_tokens").evaluate(input => input.checkValidity()), true);
+
+    // Restoring the directory re-surfaces validation until fixed to valid values.
+    await page.evaluate(() => window.LlamaGui.flagCore.setPathFlagValue("cache_disk", "/tmp/prompt cache"));
+    await page.waitForFunction(() => document.querySelector("#flag-cache_disk_max_size")?.getAttribute("aria-invalid") === "true");
+    assert.equal(await page.locator("#flag-cache_disk_min_tokens").getAttribute("aria-invalid"), "true");
+    await page.fill("#flag-cache_disk_max_size", "-1");
+    await page.waitForFunction(() => document.querySelector("#flag-cache_disk_max_size")?.getAttribute("aria-invalid") === "false");
+    assert.equal(await page.locator("#flag-cache_disk_max_size").evaluate(input => input.checkValidity()), true);
+    await page.fill("#flag-cache_disk_min_tokens", "0");
+    await page.waitForFunction(() => document.querySelector("#flag-cache_disk_min_tokens")?.getAttribute("aria-invalid") === "false");
+    assert.equal(await page.locator("#flag-cache_disk_min_tokens").evaluate(input => input.checkValidity()), true);
+
+    await page.evaluate(() => window.LlamaGui.flagCore.setFlagValue("cache_ram", 0));
+    await page.waitForFunction(() => document.querySelector("#custom-launch-args-status")?.textContent.includes("Prompt Cache Disk Directory requires"));
+    await page.evaluate(() => window.LlamaGui.flagCore.setFlagValue("cache_ram", 8192));
+    await page.evaluate(() => {
+        window.LlamaGui.flagCore.setBinaryTag("b13371");
+        window.LlamaGui.flagCore.updateCommandPreview();
+    });
+    await page.waitForFunction(() => document.querySelector("#custom-launch-args-status")?.textContent.includes("PR #32303"));
+    await page.evaluate(() => {
+        window.LlamaGui.flagCore.setBinaryTag("b13372");
+        window.LlamaGui.flagCore.updateCommandPreview();
+    });
+    await page.waitForFunction(() => !document.querySelector("#custom-launch-args-status")?.textContent.includes("PR #32303"));
+
+    // A late picker response cannot overwrite a preset applied while it was open.
+    folderSelection = { selected: true, path: "/tmp/stale" };
+    pickerGate = new Promise(resolve => { releasePicker = resolve; });
+    pickerResponse = page.waitForResponse("**/api/select-folder");
+    await browseDisk.click();
+    await page.waitForFunction(() => document.querySelector('.flag-row[data-flag-id="cache_disk"] button').disabled);
+    await page.evaluate(() => {
+        const core = window.LlamaGui.flagCore;
+        core.applyFlagValues({ ...core.getFlagValues(), cache_disk: "/tmp/preset" });
+    });
+    releasePicker();
+    await pickerResponse;
+    await page.waitForTimeout(50);
+    assert.equal(await page.inputValue("#flag-cache_disk"), "/tmp/preset");
+    assert.equal(await page.evaluate(() => window.LlamaGui.flagCore.getFlagValues().cache_disk), "/tmp/preset");
+    pickerGate = null;
+
+    const fileRequests = [];
+    await page.route("**/api/select-file", async route => {
+        fileRequests.push(route.request().postDataJSON());
+        await route.fulfill({ json: { selected: false, path: "" } });
+    });
+    await search("mmproj");
+    await page.waitForSelector("#flag-mmproj", { state: "visible" });
+    pickerResponse = page.waitForResponse("**/api/select-file");
+    await page.locator('.flag-row[data-flag-id="mmproj"]').getByRole("button", { name: "Browse", exact: true }).click();
+    await pickerResponse;
+    assert.equal(fileRequests.at(-1).purpose, "mmproj", "ordinary path flags keep the file picker");
+
+    await page.selectOption("#tool-select", "llama-cli");
+    await page.waitForFunction(() => window.LlamaGui.flagCore.getCurrentTool() === "llama-cli");
+    assert.equal(await page.locator("#flag-cache_disk").count(), 0, "server-only disk controls disappear for llama-cli");
+    await page.selectOption("#tool-select", "llama-server");
+    await page.waitForFunction(() => window.LlamaGui.flagCore.getCurrentTool() === "llama-server");
+    await search("prompt cache disk");
+    await page.waitForSelector("#flag-cache_disk", { state: "visible" });
+    assert.equal(await page.inputValue("#flag-cache_disk"), "/tmp/preset", "tool changes preserve shared values");
+
+    await page.click("#btn-config-reset");
+    await page.locator('#config-reset-dialog [value="reset"]').click();
+    await page.waitForFunction(() => window.LlamaGui.flagCore.getFlagValues().cache_disk === undefined);
+    assert.equal(await page.locator("#flag-cache_disk_max_size").isDisabled(), true);
+    assert.doesNotMatch(await page.textContent("#command-preview-text"), /--cache-disk/);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const overflowing = await page.locator('.flag-row[data-flag-id="cache_disk"], .flag-row[data-flag-id="cache_disk_max_size"], .flag-row[data-flag-id="cache_disk_min_tokens"]')
+        .evaluateAll(rows => rows.flatMap(row => {
+            const bounds = row.getBoundingClientRect();
+            return Array.from(row.querySelectorAll("input, button")).filter(input => {
+                const rect = input.getBoundingClientRect();
+                return rect.width > 0 && (rect.left < bounds.left - 1 || rect.right > bounds.right + 1);
+            }).map(input => input.id || row.dataset.flagId);
+        }));
+    assert.deepEqual(overflowing, [], "disk cache controls fit narrow rows");
+    await page.unroute("**/api/select-folder");
+    await page.unroute("**/api/select-file");
+}
+
 async function verifyPleCpuOffload(page) {
     await selectSection(page, "configure");
     await page.fill("#config-search", "offload ple");
@@ -4995,6 +5171,7 @@ for (const phase of ["startup", "reload"]) {
 
 for (const [name, verify = name] of [
     ["additional GGUF shard file list", verifyShardFileList],
+    ["disk prompt cache controls", verifyDiskPromptCache],
     ["PLE CPU offload", verifyPleCpuOffload],
     ["draft physical batch size", verifyDraftBatchSize],
     ["preset imports and safe notifications"],
