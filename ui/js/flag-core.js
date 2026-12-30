@@ -33,7 +33,15 @@
     }
 
     function normalizeStoredFlagValue(flagId, value) {
-        return flagId === "reasoning_preserve" ? normalizeReasoningPreserveValue(value) : cloneFlagValue(value);
+        if (flagId === "reasoning_preserve") return normalizeReasoningPreserveValue(value);
+        if (flagId === "lora") {
+            // Presets saved before the file-list control stored one comma-separated
+            // string; split it into the ordered array the path_list control uses.
+            if (value === undefined || value === null) return value;
+            const raw = typeof value === "string" ? value.split(",") : Array.isArray(value) ? value : [];
+            return raw.map(item => String(item).trim()).filter(Boolean);
+        }
+        return cloneFlagValue(value);
     }
 
     function isValidGpuLayersValue(val) {
@@ -762,11 +770,16 @@
                     args.push([f.flag, supportedValues.join(",")]);
                 }
             } else if (f.type === "path_list") {
-                for (const path of Array.isArray(val) ? val : []) {
-                    const normalized = String(path).trim();
-                    // Upstream parses each occurrence as CSV, even for one file.
-                    const csvPath = /[,"]/.test(normalized) ? `"${normalized.replace(/"/g, '""')}"` : normalized;
-                    if (normalized) args.push([f.flag, csvPath]);
+                const rawPaths = Array.isArray(val) ? val : typeof val === "string" ? val.split(",") : [];
+                const paths = rawPaths.map(path => String(path).trim()).filter(Boolean);
+                // Upstream parses each value as CSV (parse_csv_row), even for one
+                // file, so quote any path containing a comma or a quote.
+                const csvPaths = paths.map(path => /[,"]/.test(path) ? `"${path.replace(/"/g, '""')}"` : path);
+                if (f.join_csv) {
+                    // Upstream accepts one comma-separated value, not repeated flags.
+                    if (csvPaths.length) args.push([f.flag, csvPaths.join(",")]);
+                } else {
+                    for (const csvPath of csvPaths) args.push([f.flag, csvPath]);
                 }
             } else if (f.type === "text_list") {
                 const items = Array.isArray(val) ? val : String(val).split(/\r?\n/);

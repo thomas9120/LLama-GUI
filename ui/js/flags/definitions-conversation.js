@@ -193,9 +193,11 @@ const FLAG_DEFINITIONS_CONVERSATION = [
 		id: "lora",
 		flag: "--lora",
 		category: "lora",
-		type: "text",
+		type: "path_list",
+		join_csv: true,
 		label: "LoRA Adapter(s)",
-		desc: "Path to LoRA adapter (comma-separated for multiple)",
+		short_desc: "Add one LoRA adapter per row; Browse picks a GGUF adapter file.",
+		desc: "One LoRA adapter per row. Multiple adapters are emitted as a single comma-separated --lora value, as upstream requires. Leave empty for no adapters.",
 		tool: "both",
 	},
 	{

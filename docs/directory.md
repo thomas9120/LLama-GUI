@@ -235,6 +235,16 @@ duplicate warnings. The existing native picker uses the model folder and GGUF
 filter for `model_shards`. Known builds through b12191 show an update warning
 when shard arguments are used; empty lists emit nothing.
 
+Configure → LoRA & Control Vectors exposes **LoRA Adapter(s)** as a `path_list`
+control (`join_csv: true`), one adapter per row with typing, Browse and Remove.
+Unlike shards, launch and command preview emit one `--lora` argument with the
+rows joined by commas, because upstream accepts a comma-separated value rather
+than repeated `--lora` flags. The native picker uses the model folder and GGUF
+filter for `lora`. Presets saved as a comma-separated string are split into the
+array on load; empty lists emit nothing. `--lora-scaled` and the control-vector
+flags stay plain text fields, since their `path:scale` values cannot be picked
+as bare files.
+
 Configure → Context & Memory also exposes the experimental disk prompt cache directly
 after **Prompt Cache RAM Limit**: directory (`cache_disk`, `--cache-disk` / `-cdisk`),
 MiB limit (`cache_disk_max_size`), and minimum tokens (`cache_disk_min_tokens`). These
