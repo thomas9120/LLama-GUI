@@ -1431,6 +1431,47 @@ console.log("load-mode preset round-trip tests passed");
 console.log("shard file-list launch and preset round-trip tests passed");
 
 {
+    const core = context.window.LlamaGui.flagCore;
+    const adapters = ["first.gguf", "second.gguf"];
+    for (const tool of ["llama-server", "llama-cli"]) {
+        core.setCurrentToolValue(tool);
+        core.setSelectedModelValue("main.gguf");
+        core.applyFlagValues({ lora: adapters });
+        // One comma-separated --lora, never repeated flags (upstream help).
+        assert.deepEqual(JSON.parse(JSON.stringify(core.getLaunchArgs().args.filter(arg => arg[0] === "--lora"))), [["--lora", "first.gguf,second.gguf"]]);
+        const saved = vm.runInContext("buildCurrentPresetData()", context);
+        assert.deepEqual(Array.from(saved.flags.lora), adapters);
+        core.applyFlagValues({});
+        context.window.LlamaGui.presets.applyPresetData(JSON.parse(JSON.stringify(saved)));
+        assert.deepEqual(Array.from(core.getFlagValues().lora), adapters, "paths survive a preset JSON round-trip");
+        const baseline = { tool, launch_settings: core.captureLaunchSettings() };
+        assert.equal(core.compareLaunchSettings(baseline).changes.length, 0);
+        core.setFlagValue("lora", adapters.slice().reverse());
+        assert.ok(core.compareLaunchSettings(baseline).changes.some(entry => entry.flag.id === "lora"));
+        core.setFlagValue("custom_args", "--lora extra.gguf");
+        assert.ok(core.getLaunchArgs().warnings.some(warning => /duplicate UI-managed flags/.test(warning)));
+        core.setFlagValue("custom_args", undefined);
+        for (const empty of [undefined, [], ["", " "]]) {
+            core.setFlagValue("lora", empty);
+            assert.ok(!flatLaunchArgs().includes("--lora"));
+        }
+    }
+    // Legacy presets stored one comma-separated string; split it on load.
+    core.setCurrentToolValue("llama-server");
+    core.setSelectedModelValue("main.gguf");
+    core.applyFlagValues({ lora: "legacy-one.gguf, legacy-two.gguf" });
+    assert.deepEqual(Array.from(core.getFlagValues().lora), ["legacy-one.gguf", "legacy-two.gguf"]);
+    assert.deepEqual(JSON.parse(JSON.stringify(core.getLaunchArgs().args.filter(arg => arg[0] === "--lora"))), [["--lora", "legacy-one.gguf,legacy-two.gguf"]]);
+    // Comma/quote paths must be CSV-escaped before joining, as with --shard:
+    // parse_csv_row would otherwise split or mangle them.
+    core.applyFlagValues({ lora: [String.raw`D:\My Models\engrams.gguf`, '/mnt/fast/part,2.gguf', '/mnt/fast/a"b.gguf'] });
+    assert.deepEqual(JSON.parse(JSON.stringify(core.getLaunchArgs().args.filter(arg => arg[0] === "--lora"))), [["--lora", String.raw`D:\My Models\engrams.gguf,"/mnt/fast/part,2.gguf","/mnt/fast/a""b.gguf"`]]);
+    core.setSelectedModelValue("");
+    core.applyFlagValues({});
+}
+console.log("LoRA file-list launch, legacy-string migration and preset round-trip tests passed");
+
+{
     // llama.cpp b12340+ exits when tools, MCP servers, or the MCP proxy are
     // enabled on a non-loopback host without an API key (PR #32113).
     const core = context.window.LlamaGui.flagCore;

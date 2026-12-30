@@ -219,6 +219,70 @@ async function verifyShardFileList(page) {
     assert.equal(await inputs.first().inputValue(), "");
 }
 
+async function verifyLoraFileList(page) {
+    await selectSection(page, "configure");
+    await page.fill("#config-search", "LoRA Adapter");
+    const list = page.locator("#flag-lora");
+    const inputs = list.locator("input");
+    const rows = list.locator(".flag-path-list-row");
+    await list.waitFor({ state: "visible" });
+    assert.equal(await list.getAttribute("role"), "group");
+    assert.equal(await inputs.count(), 1);
+    await inputs.first().fill("first.gguf");
+    await list.getByRole("button", { name: "Add file", exact: true }).click();
+    assert.equal(await inputs.nth(1).evaluate(el => el === document.activeElement), true);
+    await inputs.nth(1).fill("second.gguf");
+    const getAdapters = () => page.evaluate(() => window.LlamaGui.flagCore.getFlagValues().lora);
+    assert.deepEqual(await getAdapters(), ["first.gguf", "second.gguf"]);
+    // Upstream takes one comma-separated value, never repeated --lora flags.
+    const loraArgs = await page.evaluate(() => window.LlamaGui.flagCore.getLaunchArgs().args.filter(arg => arg[0] === "--lora"));
+    assert.deepEqual(loraArgs, [["--lora", "first.gguf,second.gguf"]]);
+    assert.ok((await page.textContent("#command-preview-text")).includes("--lora first.gguf,second.gguf"));
+
+    let selection = { selected: false, path: "" };
+    let pickerGate = null;
+    let releasePicker;
+    let pickerRequests = 0;
+    await page.route("**/api/select-file", async route => {
+        pickerRequests++;
+        assert.equal(route.request().postDataJSON().purpose, "lora");
+        if (pickerGate) await pickerGate;
+        await route.fulfill({ json: selection });
+    });
+    await rows.first().getByRole("button", { name: /Browse/ }).click();
+    await page.waitForFunction(() => !document.querySelector("#flag-lora button").disabled);
+    assert.deepEqual(await getAdapters(), ["first.gguf", "second.gguf"], "picker cancellation preserves adapters");
+    selection = { selected: true, path: "/picked/adapter.gguf" };
+    await rows.first().getByRole("button", { name: /Browse/ }).click();
+    await page.waitForFunction(() => window.LlamaGui.flagCore.getFlagValues().lora[0] === "/picked/adapter.gguf");
+    assert.equal(await inputs.first().evaluate(el => el === document.activeElement), true);
+    assert.deepEqual(await getAdapters(), ["/picked/adapter.gguf", "second.gguf"]);
+
+    // An open native picker must not overwrite a newly applied preset.
+    pickerGate = new Promise(resolve => { releasePicker = resolve; });
+    await rows.first().getByRole("button", { name: /Browse/ }).click();
+    await page.waitForFunction(() => document.querySelector("#flag-lora button").disabled);
+    await page.evaluate(() => window.LlamaGui.flagCore.applyFlagValues({ lora: ["preset.gguf"] }));
+    const response = page.waitForResponse("**/api/select-file");
+    releasePicker();
+    await response;
+    await page.waitForTimeout(50);
+    assert.deepEqual(await getAdapters(), ["preset.gguf"]);
+    assert.equal(pickerRequests, 3);
+    await page.unroute("**/api/select-file");
+
+    await page.selectOption("#tool-select", "llama-cli");
+    assert.deepEqual(await getAdapters(), ["preset.gguf"], "tool changes preserve adapters");
+    await page.selectOption("#tool-select", "llama-server");
+    await page.fill("#config-search", "");
+    await page.waitForSelector("#flag-lora", { state: "visible" });
+    await rows.first().getByRole("button", { name: /Remove/ }).click();
+    assert.equal(await getAdapters(), undefined);
+    assert.equal(await inputs.count(), 1);
+    assert.equal(await inputs.first().inputValue(), "");
+    assert.doesNotMatch(await page.textContent("#command-preview-text"), /--lora/);
+}
+
 async function verifyDiskPromptCache(page) {
     await selectSection(page, "configure");
     const search = async query => {
@@ -5171,6 +5235,7 @@ for (const phase of ["startup", "reload"]) {
 
 for (const [name, verify = name] of [
     ["additional GGUF shard file list", verifyShardFileList],
+    ["LoRA adapter file list", verifyLoraFileList],
     ["disk prompt cache controls", verifyDiskPromptCache],
     ["PLE CPU offload", verifyPleCpuOffload],
     ["draft physical batch size", verifyDraftBatchSize],

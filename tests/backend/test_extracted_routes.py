@@ -4212,6 +4212,37 @@ class ExtractedRouteTests(unittest.TestCase):
             self.assertIn(("All files", "*.*"), kwargs["filetypes"])
             self.assertEqual(response.payload, {"selected": True, "path": str(ctx.paths.models / "model.gguf")})
 
+    def test_file_picker_route_uses_gguf_filter_for_lora_purpose(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = make_context(tmp)
+            response = DummyResponse()
+
+            with mock.patch(
+                "backend.routes.file_picker.file_picker.select_file_in_native_dialog",
+                return_value=str(ctx.paths.models / "adapter.gguf"),
+            ) as select_file:
+                file_picker.select_file(
+                    Request(
+                        "POST",
+                        "/api/select-file",
+                        "",
+                        {},
+                        body={"purpose": "lora", "title": "Select LoRA Adapter(s)"},
+                    ),
+                    response,
+                    ctx,
+                )
+
+            self.assertTrue(ctx.paths.models.exists())
+            select_file.assert_called_once()
+            _, kwargs = select_file.call_args
+            self.assertEqual(kwargs["title"], "Select LoRA Adapter(s)")
+            self.assertEqual(kwargs["initial_dir"], ctx.paths.models)
+            # LoRA adapters are GGUF files, like the model purposes above.
+            self.assertEqual(kwargs["filetypes"][0], ("GGUF files", "*.gguf"))
+            self.assertIn(("All files", "*.*"), kwargs["filetypes"])
+            self.assertEqual(response.payload, {"selected": True, "path": str(ctx.paths.models / "adapter.gguf")})
+
     def test_file_picker_route_uses_active_custom_model_root(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = make_context(tmp)
