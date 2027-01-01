@@ -27,6 +27,7 @@ from . import official_backends
 RPATH_LIBRARY_RE = re.compile(r"^\s*@rpath/([^\s(]+)")
 LDD_NOT_FOUND_RE = re.compile(r"^\s*([^\s]+)\s+=>\s+not found\s*$")
 SHA256_DIGEST_RE = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
+ASSET_VERSION_RE = re.compile(r"\d+(?:\.\d+){1,2}")
 
 # Runtime dependency validation shells out to otool on macOS and ldd on Linux,
 # so results are cached briefly. Config-changing operations (install, cleanup,
@@ -202,7 +203,8 @@ def build_backend_specs(current_platform: str, current_arch: str) -> dict[str, A
             },
             "openvino": {
                 "label": "OpenVINO",
-                "asset": "llama-{tag}-bin-win-openvino-2026.2.1-x64.zip",
+                "asset": "llama-{tag}-bin-win-openvino-2026.5.1-x64.zip",
+                "asset_version_template": "llama-{tag}-bin-win-openvino-{version}-x64.zip",
             },
         }
         specs.update(_lemonade_rocm_specs("windows"))
@@ -233,6 +235,10 @@ def build_backend_specs(current_platform: str, current_arch: str) -> dict[str, A
                     "label": "Vulkan",
                     "asset": "llama-{tag}-bin-ubuntu-vulkan-x64.tar.gz",
                 },
+                "sycl": {
+                    "label": "SYCL (Intel)",
+                    "asset": "llama-{tag}-bin-ubuntu-sycl-x64.tar.gz",
+                },
                 "rocm": {
                     "label": "ROCm 7.14 (AMD, Official; legacy; separate runtime required)",
                     "asset": "llama-{tag}-bin-ubuntu-rocm-7.14-x64.tar.gz",
@@ -249,7 +255,8 @@ def build_backend_specs(current_platform: str, current_arch: str) -> dict[str, A
                 },
                 "openvino": {
                     "label": "OpenVINO",
-                    "asset": "llama-{tag}-bin-ubuntu-openvino-2026.2.1-x64.tar.gz",
+                    "asset": "llama-{tag}-bin-ubuntu-openvino-2026.5.1-x64.tar.gz",
+                    "asset_version_template": "llama-{tag}-bin-ubuntu-openvino-{version}-x64.tar.gz",
                 },
             }
             specs.update(_lemonade_rocm_specs("ubuntu"))
@@ -276,9 +283,58 @@ def build_backend_specs(current_platform: str, current_arch: str) -> dict[str, A
     return with_custom({})
 
 
+def resolve_release_spec(
+    release: Mapping[str, Any], spec: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    """Resolve per-release asset names for discovered and versioned specs."""
+    resolved = official_backends.resolve_release_spec(release, spec)
+    template = resolved.get("asset_version_template")
+    if not isinstance(template, str) or "{version}" not in template:
+        return resolved
+
+    tag = release.get("tag_name")
+    if not isinstance(tag, str) or not official_backends.TAG_RE.fullmatch(tag):
+        return resolved
+
+    assets = release.get("assets", [])
+    if not isinstance(assets, list):
+        return resolved
+
+    prefix_tpl, suffix_tpl = template.split("{version}", 1)
+    prefix = prefix_tpl.format(tag=tag)
+    suffix = suffix_tpl.format(tag=tag)
+    min_length = len(prefix) + len(suffix)
+    matches: list[tuple[tuple[int, ...], str]] = []
+
+    for asset in assets:
+        if not isinstance(asset, Mapping):
+            continue
+        name = asset.get("name")
+        if (
+            not isinstance(name, str)
+            or len(name) <= min_length
+            or not name.startswith(prefix)
+            or not name.endswith(suffix)
+        ):
+            continue
+        version_str = name[len(prefix) : len(name) - len(suffix) if suffix else len(name)]
+        if not ASSET_VERSION_RE.fullmatch(version_str):
+            continue
+        version_key = tuple(int(part) for part in version_str.split("."))
+        matches.append((version_key, version_str))
+
+    if not matches:
+        return resolved
+
+    _, best_version = max(matches)
+    updated = dict(resolved)
+    updated["asset"] = f"{prefix_tpl}{best_version}{suffix_tpl}"
+    return updated
+
+
 def missing_release_assets(release: Mapping[str, Any], spec: Mapping[str, Any]) -> list[str]:
     """Use the same binary/runtime requirements for listing, updating and installing."""
-    spec = official_backends.resolve_release_spec(release, spec)
+    spec = resolve_release_spec(release, spec)
     required = [
         name.format(tag=release["tag_name"])
         for name in [spec["asset"], *spec.get("extra_assets", [])]
@@ -1150,7 +1206,7 @@ def install_release(
         set_download_progress(ctx, status="error", message="Download failed while locating the release.")
         return False
 
-    backend_spec = official_backends.resolve_release_spec(release, backend_spec)
+    backend_spec = resolve_release_spec(release, backend_spec)
     asset_map = {a["name"]: a for a in release["assets"]}
 
     def progress_cb(downloaded: int, total: int) -> None:
