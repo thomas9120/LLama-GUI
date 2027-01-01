@@ -407,7 +407,11 @@ class BuildBackendSpecsTests(unittest.TestCase):
                 "repo_api": llama_manager.LEMONADE_STABLE_ROCM_REPO_API,
             },
         )
-        self.assertIn("openvino-2026.2.1", specs["openvino"]["asset"])
+        self.assertIn("openvino-2026.5.1", specs["openvino"]["asset"])
+        self.assertEqual(
+            specs["openvino"]["asset_version_template"],
+            "llama-{tag}-bin-win-openvino-{version}-x64.zip",
+        )
 
     def test_win32_arm64_returns_cpu_and_opencl_adreno(self):
         specs = llama_manager.build_backend_specs("win32", "arm64")
@@ -435,15 +439,23 @@ class BuildBackendSpecsTests(unittest.TestCase):
 
         self.assertEqual(specs, {"custom": {"label": "Custom"}, "custom-02": {"label": "Custom 02"}})
 
-    def test_linux_x64_returns_cpu_vulkan_rocm_openvino(self):
+    def test_linux_x64_returns_cpu_vulkan_sycl_rocm_openvino(self):
         specs = llama_manager.build_backend_specs("linux", "x64")
 
         self.assertIn("cpu", specs)
         self.assertIn("vulkan", specs)
+        self.assertIn("sycl", specs)
         self.assertIn("rocm", specs)
         self.assertIn("rocm-10.0", specs)
         self.assertIn("lemonade-rocm-10.0", specs)
         self.assertIn("openvino", specs)
+        self.assertEqual(
+            specs["sycl"],
+            {
+                "label": "SYCL (Intel)",
+                "asset": "llama-{tag}-bin-ubuntu-sycl-x64.tar.gz",
+            },
+        )
         self.assertTrue(specs["rocm"].get("legacy"))
         self.assertEqual(
             specs["rocm"]["label"],
@@ -468,7 +480,11 @@ class BuildBackendSpecsTests(unittest.TestCase):
                 "repo_api": llama_manager.LEMONADE_STABLE_ROCM_REPO_API,
             },
         )
-        self.assertIn("openvino-2026.2.1", specs["openvino"]["asset"])
+        self.assertIn("openvino-2026.5.1", specs["openvino"]["asset"])
+        self.assertEqual(
+            specs["openvino"]["asset_version_template"],
+            "llama-{tag}-bin-ubuntu-openvino-{version}-x64.tar.gz",
+        )
 
     def test_linux_arm64_returns_cpu_and_vulkan(self):
         specs = llama_manager.build_backend_specs("linux", "arm64")
@@ -590,6 +606,55 @@ class BuildBackendSpecsTests(unittest.TestCase):
         self.assertNotIn("repo_api", specs["cpu"])
         self.assertNotIn("preserve_paths", specs["cpu"])
         self.assertNotIn("asset", specs["custom"])
+
+    def test_openvino_resolves_release_version_dynamically(self):
+        cases = [
+            ("win32", "win", "zip"),
+            ("linux", "ubuntu", "tar.gz"),
+        ]
+        for platform_name, system, ext in cases:
+            spec = llama_manager.build_backend_specs(platform_name, "x64")["openvino"]
+            for version in ("2026.2.1", "2026.5.1", "2026.10.0", "2027.1"):
+                with self.subTest(platform=platform_name, version=version):
+                    asset_name = f"llama-b13894-bin-{system}-openvino-{version}-x64.{ext}"
+                    release = {"tag_name": "b13894", "assets": [{"name": asset_name}]}
+                    resolved = llama_manager.resolve_release_spec(release, spec)
+                    self.assertEqual(
+                        resolved["asset"],
+                        f"llama-{{tag}}-bin-{system}-openvino-{version}-x64.{ext}",
+                    )
+                    self.assertEqual(llama_manager.missing_release_assets(release, spec), [])
+
+            with self.subTest(platform=platform_name, case="prefers-highest-numeric-version"):
+                release = {
+                    "tag_name": "b13900",
+                    "assets": [
+                        {"name": f"llama-b13900-bin-{system}-openvino-2026.2.1-x64.{ext}"},
+                        {"name": f"llama-b13900-bin-{system}-openvino-2026.10.0-x64.{ext}"},
+                        {"name": f"llama-b13900-bin-{system}-openvino-2026.5.1-x64.{ext}"},
+                    ],
+                }
+                resolved = llama_manager.resolve_release_spec(release, spec)
+                self.assertEqual(
+                    resolved["asset"],
+                    f"llama-{{tag}}-bin-{system}-openvino-2026.10.0-x64.{ext}",
+                )
+
+            with self.subTest(platform=platform_name, case="rejects-malformed-and-foreign-assets"):
+                other_system, other_ext = ("ubuntu", "tar.gz") if system == "win" else ("win", "zip")
+                release = {
+                    "tag_name": "b13894",
+                    "assets": [
+                        {"name": f"../llama-b13894-bin-{system}-openvino-2026.5.1-x64.{ext}"},
+                        {"name": f"llama-b13894-bin-{system}-openvino-latest-x64.{ext}"},
+                        {"name": f"llama-b13894-bin-{system}-openvino-2026.5.1-x64.{ext}.exe"},
+                        {"name": f"llama-b13894-bin-{other_system}-openvino-2026.5.1-x64.{other_ext}"},
+                    ],
+                }
+                self.assertEqual(
+                    llama_manager.missing_release_assets(release, spec),
+                    [f"llama-b13894-bin-{system}-openvino-2026.5.1-x64.{ext}"],
+                )
 
 
 class ActivateCustomBackendTests(unittest.TestCase):
@@ -1629,6 +1694,89 @@ class LlamaManagerDownloadTests(unittest.TestCase):
             ctx.services.save_config.assert_not_called()
             self.assertEqual(old_binary.read_text(), "old installation")
             self.assertIn("cudart-llama-bin-win-cuda-13.4-x64.zip", ctx.state.download_progress.snapshot()["message"])
+
+    def test_linux_sycl_and_versioned_openvino_installs_download_and_extract(self):
+        def make_tar_gz(files):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+                for filename, content in files.items():
+                    payload = content.encode("utf-8")
+                    info = tarfile.TarInfo(name=filename)
+                    info.size = len(payload)
+                    info.mode = 0o755
+                    tf.addfile(info, io.BytesIO(payload))
+            return buf.getvalue()
+
+        def make_zip(files):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as zf:
+                for filename, content in files.items():
+                    zf.writestr(filename, content)
+            return buf.getvalue()
+
+        cases = [
+            (
+                "linux",
+                "sycl",
+                "b13894",
+                "llama-b13894-bin-ubuntu-sycl-x64.tar.gz",
+                make_tar_gz({"build/bin/llama-server": "sycl-linux"}),
+                "llama-server",
+                "sycl-linux",
+            ),
+            (
+                "linux",
+                "openvino",
+                "b14000",
+                "llama-b14000-bin-ubuntu-openvino-2026.10.0-x64.tar.gz",
+                make_tar_gz({"build/bin/llama-server": "ov-linux"}),
+                "llama-server",
+                "ov-linux",
+            ),
+            (
+                "win32",
+                "openvino",
+                "b14000",
+                "llama-b14000-bin-win-openvino-2026.10.0-x64.zip",
+                make_zip({"llama-server.exe": "ov-win"}),
+                "llama-server.exe",
+                "ov-win",
+            ),
+        ]
+
+        for platform_name, backend, tag, asset_name, archive_bytes, expected_file, expected_text in cases:
+            with self.subTest(platform=platform_name, backend=backend), tempfile.TemporaryDirectory() as tmp:
+                ctx = make_service_context(tmp)
+                ctx.services.current_platform = platform_name
+                ctx.services.get_tool_filename = (
+                    (lambda tool: f"{tool}.exe") if platform_name == "win32" else (lambda tool: tool)
+                )
+                ctx.services.load_config = lambda: {}
+                ctx.services.save_config = mock.Mock()
+                specs = llama_manager.build_backend_specs(platform_name, "x64")
+                release = {
+                    "tag_name": tag,
+                    "assets": [
+                        {
+                            "name": asset_name,
+                            "browser_download_url": f"https://example.test/{asset_name}",
+                            "digest": "sha256:" + hashlib.sha256(archive_bytes).hexdigest(),
+                        }
+                    ],
+                }
+
+                def download_archive(_ctx, _url, dest, progress_cb=None, data=archive_bytes):
+                    dest.write_bytes(data)
+
+                with mock.patch.object(llama_manager, "get_release_by_tag", return_value=release), \
+                        mock.patch.object(llama_manager, "download_file", side_effect=download_archive) as download:
+                    self.assertTrue(llama_manager.install_release(ctx, tag, backend, specs))
+
+                download.assert_called_once()
+                self.assertEqual((ctx.paths.llama_bin / expected_file).read_text(), expected_text)
+                saved = ctx.services.save_config.call_args.args[0]
+                self.assertEqual(saved["backend"], backend)
+                self.assertEqual(saved["tag"], tag)
 
     def test_download_file_writes_chunks_and_reports_progress(self):
         with tempfile.TemporaryDirectory() as tmp:
