@@ -5,7 +5,7 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "../..");
 const context = { window: { LlamaGui: {} }, console, TextDecoder, localStorage: { getItem: () => null, setItem() {} } };
 vm.createContext(context);
-for (const file of ["chat-rendering.js", "chat-tools.js", "chat-compaction.js"]) {
+for (const file of ["api-client.js", "chat-rendering.js", "chat-tools.js", "chat-compaction.js"]) {
     vm.runInContext(fs.readFileSync(path.join(root, "ui/js", file), "utf8"), context);
 }
 const api = context.window.LlamaGui.chatCompaction;
@@ -36,8 +36,20 @@ function setup(nextMode = "ok") {
         assert.deepEqual(lastCount, body, "every generation has an identical counted request including output reserve");
         generations.push(body);
         let read = false;
+        let offset = 0;
+        const multiline = new TextEncoder().encode([
+            'data: {"choices":[{',
+            'data: "delta":{"content":"Résumé 中文 🌍"},',
+            'data: "finish_reason":"stop"}]}',
+            "", "data: [DONE]", "", "",
+        ].join("\r\n"));
         return { ok: true, body: { getReader: () => ({
             read: async () => {
+                if (mode === "multiline") {
+                    return offset < multiline.length
+                        ? { done: false, value: multiline.subarray(offset, ++offset) }
+                        : { done: true };
+                }
                 if (read) return { done: true };
                 read = true;
                 const output = mode === "no-savings" ? "long summary ".repeat(3000) : "Decisions, constraints, and remaining questions.";
@@ -72,6 +84,12 @@ function compact(extra = {}) {
     assert.equal(requests.at(-1).messages.at(-1).content, "Unsent question");
     assert.equal(requests.at(-1).max_tokens, 128);
     await assert.rejects(compact({ previous: result }), /Keep chatting/);
+
+    setup("multiline");
+    const multilineResult = await compact();
+    assert.equal(multilineResult.summary, "Résumé 中文 🌍");
+    assert.equal(multilineResult.end, 4);
+    assert.equal(JSON.stringify(transcript), original);
 
     setup();
     const extended = [...transcript, { role: "user", content: "New question" }, { role: "assistant", content: "New answer" }];
