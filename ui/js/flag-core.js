@@ -73,6 +73,7 @@
         "draft-simple",
         "draft-eagle3",
         "draft-dflash",
+        "draft-dfly",
         "draft-dspark",
         "draft-mtp",
     ]);
@@ -510,7 +511,7 @@
     }
 
     function getLaunchValidationState(args) {
-        const state = { host: "127.0.0.1", tools: false, proxy: false, config: "", json: "", hasKey: false, allow: false, ignoreEos: false, hasGrammar: false, usesDiskCache: false };
+        const state = { host: "127.0.0.1", tools: false, proxy: false, config: "", json: "", hasKey: false, allow: false, ignoreEos: false, hasGrammar: false, usesDiskCache: false, specTypes: new Set(), draftSampling: "greedy" };
         const grammarFlags = ["--grammar", "--grammar-file", "-j", "--json-schema", "-jf", "--json-schema-file"];
         const diskCacheFlags = new Set(["--cache-disk", "-cdisk", "--cache-disk-max-size", "--cache-disk-min-tokens"]);
         const valueFlags = new Set(["--host", "--tools", "--tools-runtime", "--mcp-servers-config", "--mcp-servers-json", "--api-key", "--api-key-file", "--alias", "-m", "--model", "-hf", "--hf-repo", "-mu", "--model-url", "-p", "--prompt", "-sys", "--system-prompt", ...grammarFlags]);
@@ -535,6 +536,13 @@
             // one wins, including an explicit empty inline grammar.
             if (grammarFlags.includes(normalizedName)) state.hasGrammar = value !== "";
             if (name === "--host") state.host = value;
+            else if (normalizedName === "--spec-type") {
+                for (const type of String(value).split(",")) {
+                    const trimmed = type.trim();
+                    if (trimmed) state.specTypes.add(trimmed);
+                }
+            }
+            else if (normalizedName === "--spec-draft-sampling") state.draftSampling = String(value).trim();
             // Even --tools '' produces a nonempty upstream vector ([""]).
             else if (name === "--tools") state.tools = true;
             else if (name === "--mcp-servers-config") state.config = value;
@@ -895,6 +903,18 @@
             return name === "--moe-cache-fit";
         })) {
             warnings.push("MoE Cache Auto-Fit (--moe-cache-fit) requires a newer llama.cpp build containing PR #34318 (first release b13435). This build (b13433 or older) does not support --moe-cache-fit; update llama.cpp before launching.");
+        }
+
+        if (validation.specTypes.has("draft-dfly")) {
+            if (build && Number(build[1]) < 13841) {
+                warnings.push("Draft DFly (--spec-type draft-dfly) requires llama.cpp b13841 or newer (PR #35929). This build does not support it; choose another speculative type or update llama.cpp.");
+            }
+            if (validation.specTypes.size > 1) {
+                warnings.push("Draft DFly (--spec-type draft-dfly) cannot be combined with other speculative types. Disable Ngram Simple, Ngram Mod, Ngram Map K4V, and any other --spec-type values.");
+            }
+            if (validation.draftSampling === "probabilistic") {
+                warnings.push("Draft DFly (--spec-type draft-dfly) supports greedy Draft Sampling only. Switch Draft Sampling to Greedy.");
+            }
         }
 
         // FP8 KV cache types entered the shared -ctk/-ctv option list in

@@ -4,6 +4,11 @@ Track announced llama.cpp changes that may require coordinated Llama-GUI updates
 
 ## Pending
 
+### HY4 Flash DFly2 speculative decoding (`--spec-type draft-dfly`) - - - Done
+
+- **Upstream:** [ggml-org/llama.cpp#35929](https://github.com/ggml-org/llama.cpp/pull/35929), merged December 30, 2026 as `f9400339`; first release **b13841**. `--spec-type` gained `draft-dfly`, which auto-detects a schema-1 `hy_v4_next_dfly` sidecar from `-md`. It is greedy-only, requires a dedicated draft model and no other speculative types, and defaults `--spec-draft-n-max` to 5 when the flag is not passed explicitly. Quantized target KV caches and mmproj support arrived in [ggml-org/llama.cpp#36345](https://github.com/ggml-org/llama.cpp/pull/36345), merged December 31, 2026 as `7d9b57b7`; first release **b13866**.
+- **Local handling (2027-01-01):** Added **Draft DFly** (`draft-dfly`) to the Configure → Speculative Decoding **Speculative Type** dropdown, added it to `draftSpeculativeTypes` and `hasDraftModelSpeculation`, and documented the greedy, dedicated-draft, and no-other-types requirements in the control descriptions. The command preview warns when `--spec-type` includes `draft-dfly` on known builds older than **b13841** (unknown and custom builds stay silent for the version gate), when `draft-dfly` is combined with other speculative types, or when `draft-dfly` is paired with probabilistic Draft Sampling, including via custom arguments.
+
 ### Disk prompt cache (`--cache-disk`, `--cache-disk-max-size`, `--cache-disk-min-tokens`) - - - Done
 
 - **Upstream:** [ggml-org/llama.cpp#32303](https://github.com/ggml-org/llama.cpp/pull/32303), commit `571cefad`; first published release **b13372**. The flags persist prompts evicted from the RAM prompt cache in an experimental on-disk cache and reload compatible entries automatically, including after restart. The CI binary pin (`b11515`) does not contain these flags.

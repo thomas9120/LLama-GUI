@@ -66,7 +66,7 @@ function hasDraftModelSpeculation(values) {
     if (getSpeculativeTypeParts(cfg).includes("none")) return false;
     if (cfg.model_draft || cfg.hf_repo_draft) return true;
     return getSpeculativeTypeParts(cfg)
-        .some(type => new Set(["draft-simple", "draft-eagle3", "draft-dflash", "draft-dspark", "draft-mtp"]).has(type));
+        .some(type => new Set(["draft-simple", "draft-eagle3", "draft-dflash", "draft-dfly", "draft-dspark", "draft-mtp"]).has(type));
 }
 
 function shouldOmitSpeculativeFlag(f, values) {

@@ -763,6 +763,19 @@ function launchResult() {
     vm.runInContext(`
         window.LlamaGui.flagCore.replaceFlagValues(getDefaultValues());
         window.LlamaGui.flagCore.setMultipleFlagValues({
+            spec_type: "draft-dfly",
+            draft_max: 5,
+        });
+    `, context);
+    const args = flatLaunchArgs();
+    assert.ok(args.includes("--spec-type") && args.includes("draft-dfly"));
+    assert.ok(args.includes("--spec-draft-n-max") && args.includes("5"));
+}
+
+{
+    vm.runInContext(`
+        window.LlamaGui.flagCore.replaceFlagValues(getDefaultValues());
+        window.LlamaGui.flagCore.setMultipleFlagValues({
             spec_type: "draft-eagle3",
             ngram_mod: true,
             ngram_simple: true,
@@ -1583,6 +1596,82 @@ console.log("LoRA file-list launch, legacy-string migration and preset round-tri
     core.setSelectedModelValue("");
 }
 console.log("tools authentication and FP8 cache launch warning tests passed");
+
+{
+    // Draft DFly (--spec-type draft-dfly) arrived in llama.cpp b13841 (PR #35929);
+    // older builds reject the enum value at argument parse time, and upstream
+    // rejects combining draft-dfly with other speculative types or probabilistic sampling.
+    const core = context.window.LlamaGui.flagCore;
+    const reset = () => {
+        core.setCurrentToolValue("llama-server");
+        core.setBinaryTag("");
+        core.replaceFlagValues(vm.runInContext("getDefaultValues()", context));
+    };
+    const dflyWarnings = () => core.getLaunchArgs().warnings.filter(warning => String(warning).includes("draft-dfly"));
+    const dflyBuildWarnings = () => dflyWarnings().filter(warning => String(warning).includes("b13841"));
+    const dflyComboWarnings = () => dflyWarnings().filter(warning => String(warning).includes("cannot be combined"));
+    const dflySamplingWarnings = () => dflyWarnings().filter(warning => String(warning).includes("greedy Draft Sampling"));
+
+    reset();
+    core.applyFlagValues({ spec_type: "draft-dfly", draft_max: 5 });
+    assert.equal(dflyWarnings().length, 0, "unrecognized build tags stay silent for valid draft-dfly");
+    core.setBinaryTag("custom");
+    assert.equal(dflyWarnings().length, 0, "custom builds stay silent for valid draft-dfly");
+    core.setBinaryTag("b13840");
+    assert.equal(dflyBuildWarnings().length, 1, "b13840 must warn about draft-dfly");
+    core.setCurrentToolValue("llama-cli");
+    assert.equal(dflyBuildWarnings().length, 1, "llama-cli must also warn about draft-dfly on b13840");
+    core.setCurrentToolValue("llama-server");
+    core.setBinaryTag("b13841-cuda");
+    assert.equal(dflyWarnings().length, 0, "b13841 accepts draft-dfly");
+
+    // Negative cases: other speculative types on b13840 must not trigger draft-dfly warnings.
+    core.setBinaryTag("b13840");
+    core.applyFlagValues({ spec_type: "draft-dflash", draft_max: 5 });
+    assert.equal(dflyWarnings().length, 0, "draft-dflash must not trigger draft-dfly warnings");
+    core.applyFlagValues({ spec_type: "none", draft_max: 5 });
+    assert.equal(dflyWarnings().length, 0, "spec_type none must not trigger draft-dfly warnings");
+
+    // Custom-arg forms: space-separated, equals, and underscore-normalized.
+    for (const customArgs of [
+        "--spec-type draft-dfly",
+        "--spec-type=draft-dfly",
+        "--spec_type draft-dfly",
+    ]) {
+        core.applyFlagValues({ custom_args: customArgs });
+        assert.equal(dflyBuildWarnings().length, 1, `custom ${customArgs} must warn on b13840`);
+        assert.equal(dflyComboWarnings().length, 0, `solo custom ${customArgs} must not warn about combinations`);
+    }
+
+    // Combining draft-dfly with any other speculative type warns on all builds.
+    core.applyFlagValues({ spec_type: "draft-dfly", ngram_mod: true });
+    assert.equal(dflyBuildWarnings().length, 1, "combined --spec-type values must still detect draft-dfly on b13840");
+    assert.equal(dflyComboWarnings().length, 1, "combining draft-dfly with ngram_mod must warn");
+    core.setBinaryTag("b13841-cuda");
+    assert.equal(dflyBuildWarnings().length, 0, "b13841 clears the version warning");
+    assert.equal(dflyComboWarnings().length, 1, "b13841 still warns when draft-dfly is combined with ngram_mod");
+    core.applyFlagValues({ spec_type: "draft-dfly", ngram_simple: true });
+    assert.equal(dflyComboWarnings().length, 1, "combining draft-dfly with ngram_simple must warn");
+    core.applyFlagValues({ spec_type: "draft-dfly", ngram_map_k4v: true });
+    assert.equal(dflyComboWarnings().length, 1, "combining draft-dfly with ngram_map_k4v must warn");
+    core.applyFlagValues({ custom_args: "--spec-type=draft-dfly,ngram-mod" });
+    assert.equal(dflyComboWarnings().length, 1, "custom combined --spec-type must warn");
+
+    // Probabilistic Draft Sampling with draft-dfly warns on all builds; greedy clears it.
+    core.applyFlagValues({ spec_type: "draft-dfly", draft_sampling: "probabilistic" });
+    assert.equal(dflySamplingWarnings().length, 1, "probabilistic Draft Sampling with draft-dfly must warn");
+    core.applyFlagValues({ spec_type: "draft-dfly", custom_args: "--spec-draft-sampling probabilistic" });
+    assert.equal(dflySamplingWarnings().length, 1, "custom probabilistic Draft Sampling with draft-dfly must warn");
+    core.applyFlagValues({
+        spec_type: "draft-dfly",
+        draft_sampling: "probabilistic",
+        custom_args: "--spec-draft-sampling greedy",
+    });
+    assert.equal(dflySamplingWarnings().length, 0, "later --spec-draft-sampling greedy override clears the warning");
+
+    reset();
+}
+console.log("Draft DFly launch and build warning tests passed");
 
 {
     const core = context.window.LlamaGui.flagCore;

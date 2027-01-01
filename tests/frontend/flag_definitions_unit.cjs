@@ -286,6 +286,10 @@ assert.equal(nCpuFfn.tool, "both");
         ["", "auto", "none", "mmap", "mlock", "mmap+mlock", "dio"]
     );
 
+    const specType = current.flags.find((flag) => flag.id === "spec_type");
+    assert.ok(specType.options.some((option) => option.value === "draft-dfly"),
+        "Speculative Type must offer the upstream draft-dfly enum value");
+
     const singleTurn = current.flags.find((flag) => flag.id === "single_turn");
     assert.equal(singleTurn.flag, "-st");
     assert.equal(singleTurn.tool, "cli");
