@@ -519,6 +519,28 @@ async function runAbortScenario(action) {
         assert.equal(reply.metadata.stop_reason, "stop");
     }
 
+    // A reset aborts and clears the controller while the response body may
+    // still have a pending read. Its late result cannot revive the old chat.
+    {
+        let reading = false;
+        const late = deferred();
+        const fetchImpl = async (url, options) => {
+            if (!String(url).includes("/api/chat/completions")) return makeFetch("complete")(url, options);
+            return { ok: true, body: { getReader: () => ({
+                read: () => { reading = true; return late.promise; },
+                cancel: async () => {},
+            }) } };
+        };
+        const ctx = makeContext({ fetchImpl, extraElementIds: ["chat-image-status"] });
+        const sending = ctx.api._testSendMessage("before reset");
+        await flushUntil(() => reading, "the pending read to start");
+        assert.equal(ctx.api.resetWorkspace(), true);
+        late.resolve({ done: true });
+        assert.equal(await sending, false);
+        assert.equal(ctx.elements.get("chat-image-status").textContent, "", "a reset is not a send error");
+        assert.deepEqual(plain(ctx.api._testGetState().chatMessages), []);
+    }
+
     // H2: switching to a stored conversation mid-stream must not finalize the
     // aborted reply into the conversation being loaded.
     {

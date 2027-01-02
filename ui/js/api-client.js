@@ -35,9 +35,20 @@
                 else if (ch === '"') quoted = false;
             } else if (ch === '"') quoted = true;
             else if (ch === "{" || ch === "[") depth += 1;
-            else if (ch === "}" || ch === "]") depth -= 1;
+            else if (ch === "}" || ch === "]") {
+                depth -= 1;
+                if (depth <= 0) return false;
+            }
         }
-        return depth > 0;
+        return !quoted && depth > 0;
+    }
+
+    function parseEvent(data) {
+        const event = JSON.parse(data);
+        if (event === null || typeof event !== "object" || Array.isArray(event)) {
+            throw new TypeError("Expected a JSON object in the event stream");
+        }
+        return event;
     }
 
     async function* readSseEvents(reader, checkActive, onMalformed) {
@@ -50,19 +61,17 @@
             const lines = fragments;
             fragments = [];
             const data = lines.join("\n").trim();
-            if (data === "[DONE]") { yield "[DONE]"; return; }
             let parsed;
             try {
-                parsed = JSON.parse(data);
+                parsed = parseEvent(data);
             } catch (error) {
                 // A malformed line from a server that omitted event separators
                 // must not hide subsequent valid lines in ordinary Chat.
                 for (const line of lines) {
                     checkActive();
-                    if (line === "[DONE]") { yield "[DONE]"; return; }
                     let event;
                     try {
-                        event = JSON.parse(line);
+                        event = parseEvent(line);
                     } catch (lineError) {
                         onMalformed(lineError);
                         continue;
@@ -99,7 +108,7 @@
                 if (!fragments.length) {
                     let parsed;
                     try {
-                        parsed = JSON.parse(data);
+                        parsed = parseEvent(data);
                     } catch (error) {
                         // Discard clearly malformed standalone lines without
                         // holding up subsequent line-delimited completions.

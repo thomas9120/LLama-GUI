@@ -117,9 +117,18 @@ function assertClean() {
     await assert.rejects(events(bad, [9]), /JSON|Unexpected token/);
     const brokenObject = 'data: {"broken":\ndata: {"n":2}\ndata: [DONE]\n';
     assert.deepEqual(await events(brokenObject, [10], false), { values: [{ n: 2 }, "[DONE]"], errors: 1 });
+    // Only the unquoted SSE marker ends the stream. Non-object JSON, even
+    // when recovered from a truncated multi-line event, is not a chat event.
+    for (const payload of ['"[DONE]"', "null", "[]", "true", "42"]) {
+        const tail = `data: ${payload}\ndata: {"n":2}\ndata: [DONE]\n`;
+        assert.deepEqual(await events(tail, [1], false), { values: [{ n: 2 }, "[DONE]"], errors: 1 });
+        assert.deepEqual(await events('data: {"broken":\n' + tail, [5], false),
+            { values: [{ n: 2 }, "[DONE]"], errors: 2 });
+        await assert.rejects(events(tail, [1]), /JSON object/);
+    }
     const progressiveReader = {
         read: (() => {
-            const parts = ['data: {bad}\n', 'data: {"n":3}\n'];
+            const parts = ['data: {bad}\n', 'data: {"text":"unfinished\n', 'data: {bad}{\n', 'data: {"n":3}\n'];
             return async () => {
                 assert.ok(parts.length, "must yield the next valid line without waiting for another read");
                 return { done: false, value: encoder.encode(parts.shift()) };

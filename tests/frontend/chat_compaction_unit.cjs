@@ -55,7 +55,8 @@ function setup(nextMode = "ok") {
                 const output = mode === "no-savings" ? "long summary ".repeat(3000) : "Decisions, constraints, and remaining questions.";
                 const event = mode === "error" ? { error: { message: "Server unavailable" } }
                     : { choices: [{ delta: { content: mode === "empty" ? "" : output }, finish_reason: mode === "length" ? "length" : mode === "eof" ? null : "stop" }] };
-                return { done: false, value: new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`) };
+                const tail = mode === "quoted-done" ? 'data: "[DONE]"\n\n' : "";
+                return { done: false, value: new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n${tail}`) };
             }, cancel: async () => {},
         }) } };
     };
@@ -149,7 +150,7 @@ function compact(extra = {}) {
 
     for (const [failure, message] of [["unavailable", /token counting/], ["too-small", /do not fit/],
         ["length", /output limit/], ["empty", /complete summary/], ["eof", /complete summary/],
-        ["error", /Server unavailable/], ["no-savings", /do not fit|did not save/]]) {
+        ["error", /Server unavailable/], ["quoted-done", /JSON object/], ["no-savings", /do not fit|did not save/]]) {
         setup(failure);
         await assert.rejects(compact(), message);
         assert.equal(JSON.stringify(transcript), original);

@@ -410,7 +410,14 @@
         const body = I.buildChatBody(replacementIndex >= 0 ? S.chatMessages.slice(0, replacementIndex) : S.chatMessages, "", true);
         I.renderContextBudget({ message: body.web_search ? "Waiting for web results before measuring context…" : "Checking context before generating…" });
 
-        S.chatAbortController = new AbortController();
+        const abortController = new AbortController();
+        S.chatAbortController = abortController;
+        const checkActive = () => {
+            abortController.signal.throwIfAborted();
+            if (S.chatAbortController !== abortController || !I.workspaceMutationAllowed(ownerEpoch)) {
+                throw Object.assign(new Error("Chat ownership changed"), { name: "AbortError" });
+            }
+        };
         let bubble = null;
         let fullContent = "";
         let fullReasoning = "";
@@ -424,7 +431,7 @@
         try {
             // One date/time exchange per answer, then require a final response.
             for (let round = 0; round < 2; round += 1) {
-                S.chatAbortController.signal.throwIfAborted();
+                checkActive();
                 const toolCalls = [];
                 let roundFinishReason = "";
                 I.checkImageRequest(body);
@@ -432,10 +439,10 @@
                     method: "POST",
                     headers: S.getApiAuthorizationHeaders({ "Content-Type": "application/json" }),
                     body: JSON.stringify(body),
-                    signal: S.chatAbortController.signal,
+                    signal: abortController.signal,
                 });
 
-                if (!I.workspaceMutationAllowed(ownerEpoch)) throw Object.assign(new Error("Chat ownership changed"), { name: "AbortError" });
+                checkActive();
 
                 removeChatTypingIndicator();
 
@@ -451,10 +458,6 @@
                 reader = resp.body.getReader();
                 let streamDone = false;
                 let receivedFinish = false;
-                const checkActive = () => {
-                    S.chatAbortController.signal.throwIfAborted();
-                    if (!I.workspaceMutationAllowed(ownerEpoch)) throw Object.assign(new Error("Chat ownership changed"), { name: "AbortError" });
-                };
                 const events = window.LlamaGui.apiClient.readSseEvents(reader, checkActive,
                     error => console.debug("Skipping malformed chat stream chunk", error));
                 for await (const parsed of events) {
@@ -519,8 +522,7 @@
                 reader = null;
                 // Conversation changes await this stream. Check abort after the last
                 // await before executing tools and removing the provisional message.
-                S.chatAbortController.signal.throwIfAborted();
-                if (!I.workspaceMutationAllowed(ownerEpoch)) throw Object.assign(new Error("Chat ownership changed"), { name: "AbortError" });
+                checkActive();
                 if (toolCalls.length || roundFinishReason === "tool_calls") {
                     if (round > 0) throw new Error("The model requested more tools instead of answering. Retry the reply.");
                     if (!toolCalls.length || roundFinishReason !== "tool_calls") {
@@ -550,7 +552,6 @@
 
             if (!fullContent && !fullReasoning) throw new Error("The server returned no answer.");
         } catch (e) {
-            removeChatTypingIndicator();
             if (e.name === "AbortError") {
                 status = "stopped";
             } else {
@@ -559,23 +560,25 @@
             }
         } finally {
             if (reader) await reader.cancel().catch((e) => console.debug("Failed to close chat stream reader", e));
-            removeChatTypingIndicator();
-            if (I.workspaceMutationAllowed(ownerEpoch)) {
-                S.streamingCheckpoint.status = status;
-                S.streamingCheckpoint.error = error;
-                finalizeAssistantResponse(fullContent, fullReasoning, responseSources, status, error, replacementIndex, responseMetadata, toolMessages, ownerEpoch);
-            }
-            S.chatStreaming = false;
-            S.chatAbortController = null;
-            I.showChatSendButton(true);
-            I.updateChatAvailability(I.isServerRunning());
-            if (S.chatScrollState?.follow) followChatOutput();
-            else updateChatJumpButton(true);
-            if (status !== "failed") I.scheduleContextPreview(true);
-            const chatInput = document.getElementById("chat-input");
-            if (chatInput) chatInput.focus();
-            I.notifyWorkspaceChange();
         }
+        // A reset or transfer may have installed a different checkpoint while
+        // the last read (or reader cancellation) was pending.
+        if (S.chatAbortController !== abortController) return false;
+        removeChatTypingIndicator();
+        if (I.workspaceMutationAllowed(ownerEpoch)) {
+            S.streamingCheckpoint.status = status;
+            S.streamingCheckpoint.error = error;
+            finalizeAssistantResponse(fullContent, fullReasoning, responseSources, status, error, replacementIndex, responseMetadata, toolMessages, ownerEpoch);
+        }
+        S.chatStreaming = false;
+        S.chatAbortController = null;
+        I.showChatSendButton(true);
+        I.updateChatAvailability(I.isServerRunning());
+        if (S.chatScrollState?.follow) followChatOutput();
+        else updateChatJumpButton(true);
+        if (status !== "failed") I.scheduleContextPreview(true);
+        document.getElementById("chat-input")?.focus();
+        I.notifyWorkspaceChange();
         return I.workspaceMutationAllowed(ownerEpoch);
     }
 
