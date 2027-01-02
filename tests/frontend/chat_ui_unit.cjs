@@ -357,6 +357,7 @@ function makeContext({
     };
     context.window.window = context.window;
     vm.createContext(context);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, "ui/js/api-client.js"), "utf8"), context, { filename: "ui/js/api-client.js" });
     vm.runInContext(renderingSource, context, { filename: "ui/js/chat-rendering.js" });
     vm.runInContext(appDataSource, context, { filename: "ui/js/app-data.js" });
     vm.runInContext(fs.readFileSync(path.join(ROOT, "ui/js/chat-tools.js"), "utf8"), context, { filename: "ui/js/chat-tools.js" });
@@ -482,6 +483,62 @@ async function runAbortScenario(action) {
         const userBubble = elements.get("chat-messages").querySelectorAll(".chat-message")
             .find(element => element._classes.has("user"));
         assert.equal(userBubble.querySelector(".chat-response-action").getAttribute("aria-label"), "Edit and resend");
+    }
+
+    // OpenAI-compatible servers may split a JSON event across several SSE data lines.
+    // A transport read may also split the line terminator and a UTF-8 character.
+    for (const separator of ["\n", "\r\n"]) {
+        const wire = [
+            'data: {"choices":[{',
+            'data: "delta":{"content":"你好 🌍","reasoning_content":"think"},',
+            'data: "finish_reason":"stop"}]}',
+            "",
+            'data: {"choices":[],"usage":{"prompt_tokens":3,',
+            'data: "completion_tokens":2,"total_tokens":5}}',
+            "",
+            "data: [DONE]",
+            "", "",
+        ].join(separator);
+        const encoded = new TextEncoder().encode(wire);
+        const fetchImpl = async (url, options) => {
+            if (!String(url).includes("/api/chat/completions")) return makeFetch("complete")(url, options);
+            let at = 0;
+            return { ok: true, body: { getReader: () => ({
+                read: async () => at < encoded.length
+                    ? { done: false, value: encoded.subarray(at, ++at) }
+                    : { done: true },
+                cancel: async () => {},
+            }) } };
+        };
+        const ctx = makeContext({ fetchImpl });
+        await ctx.api._testSendMessage("multiline");
+        const reply = plain(ctx.api._testGetState().chatMessages.at(-1));
+        assert.equal(reply.content, "你好 🌍");
+        assert.equal(reply.reasoning, "think");
+        assert.equal(reply.metadata.usage.total_tokens, 5);
+        assert.equal(reply.metadata.stop_reason, "stop");
+    }
+
+    // A reset aborts and clears the controller while the response body may
+    // still have a pending read. Its late result cannot revive the old chat.
+    {
+        let reading = false;
+        const late = deferred();
+        const fetchImpl = async (url, options) => {
+            if (!String(url).includes("/api/chat/completions")) return makeFetch("complete")(url, options);
+            return { ok: true, body: { getReader: () => ({
+                read: () => { reading = true; return late.promise; },
+                cancel: async () => {},
+            }) } };
+        };
+        const ctx = makeContext({ fetchImpl, extraElementIds: ["chat-image-status"] });
+        const sending = ctx.api._testSendMessage("before reset");
+        await flushUntil(() => reading, "the pending read to start");
+        assert.equal(ctx.api.resetWorkspace(), true);
+        late.resolve({ done: true });
+        assert.equal(await sending, false);
+        assert.equal(ctx.elements.get("chat-image-status").textContent, "", "a reset is not a send error");
+        assert.deepEqual(plain(ctx.api._testGetState().chatMessages), []);
     }
 
     // H2: switching to a stored conversation mid-stream must not finalize the
