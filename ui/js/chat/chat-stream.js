@@ -563,7 +563,13 @@
         }
         // A reset or transfer may have installed a different checkpoint while
         // the last read (or reader cancellation) was pending.
-        if (S.chatAbortController !== abortController) return false;
+        if (S.chatAbortController !== abortController) {
+            if (!S.chatStreaming) {
+                removeChatTypingIndicator();
+                I.showChatSendButton(true);
+            }
+            return false;
+        }
         removeChatTypingIndicator();
         if (I.workspaceMutationAllowed(ownerEpoch)) {
             S.streamingCheckpoint.status = status;
