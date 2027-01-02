@@ -535,6 +535,7 @@
             }
             S.chatStreaming = false;
             S.chatAbortController = null;
+            I.showChatSendButton(true);
             I.cancelContextPreview();
             I.renderConversationMessages();
             I.renderHistoryList();
@@ -567,6 +568,7 @@
             if (S.chatAbortController) S.chatAbortController.abort();
             if (S.compactionController) S.compactionController.abort();
             S.chatAbortController = null;
+            I.showChatSendButton(true);
             I.discardPendingEdit();
             const systemPrompt = document.getElementById("chat-system-prompt");
             const sysCharCount = document.getElementById("chat-sys-char-count");

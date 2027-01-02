@@ -531,14 +531,48 @@ async function runAbortScenario(action) {
                 cancel: async () => {},
             }) } };
         };
-        const ctx = makeContext({ fetchImpl, extraElementIds: ["chat-image-status"] });
+        const ctx = makeContext({ fetchImpl, extraElementIds: ["chat-image-status", "btn-chat-send", "btn-chat-stop"] });
         const sending = ctx.api._testSendMessage("before reset");
         await flushUntil(() => reading, "the pending read to start");
+        assert.equal(ctx.elements.get("btn-chat-send").style.display, "none");
+        assert.equal(ctx.elements.get("btn-chat-stop").style.display, "flex");
         assert.equal(ctx.api.resetWorkspace(), true);
+        assert.equal(ctx.elements.get("btn-chat-send").style.display, "flex", "reset must restore Send button");
+        assert.equal(ctx.elements.get("btn-chat-stop").style.display, "none", "reset must hide Stop button");
         late.resolve({ done: true });
         assert.equal(await sending, false);
+        assert.equal(ctx.elements.get("btn-chat-send").style.display, "flex", "late read settlement keeps Send visible");
+        assert.equal(ctx.elements.get("btn-chat-stop").style.display, "none", "late read settlement keeps Stop hidden");
         assert.equal(ctx.elements.get("chat-image-status").textContent, "", "a reset is not a send error");
         assert.deepEqual(plain(ctx.api._testGetState().chatMessages), []);
+
+        // Same when restoring a transfer snapshot while a pre-transfer read is still pending.
+        let transferReading = false;
+        const transferLate = deferred();
+        const transferCtx = makeContext({
+            fetchImpl: async (url, options) => {
+                if (!String(url).includes("/api/chat/completions")) return makeFetch("complete")(url, options);
+                return { ok: true, body: { getReader: () => ({
+                    read: () => { transferReading = true; return transferLate.promise; },
+                    cancel: async () => {},
+                }) } };
+            },
+            extraElementIds: ["btn-chat-send", "btn-chat-stop"],
+        });
+        const snapshot = transferCtx.api.captureSnapshot();
+        const transferSend = transferCtx.api._testSendMessage("before transfer");
+        await flushUntil(() => transferReading, "the pre-transfer read to start");
+        assert.equal(transferCtx.elements.get("btn-chat-send").style.display, "none");
+        assert.equal(transferCtx.elements.get("btn-chat-stop").style.display, "flex");
+        assert.equal(transferCtx.api.setOwnership(false), true);
+        assert.equal(transferCtx.api.restoreSnapshot(snapshot), true);
+        assert.equal(transferCtx.elements.get("btn-chat-send").style.display, "flex", "restore must restore Send button");
+        assert.equal(transferCtx.elements.get("btn-chat-stop").style.display, "none", "restore must hide Stop button");
+        transferLate.resolve({ done: true });
+        assert.equal(await transferSend, false);
+        assert.equal(transferCtx.elements.get("btn-chat-send").style.display, "flex");
+        assert.equal(transferCtx.elements.get("btn-chat-stop").style.display, "none");
+        assert.deepEqual(plain(transferCtx.api._testGetState().chatMessages), []);
     }
 
     // H2: switching to a stored conversation mid-stream must not finalize the
