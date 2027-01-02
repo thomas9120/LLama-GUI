@@ -59,7 +59,7 @@ Special thanks to ggml-org for [llama.cpp](https://github.com/ggml-org/llama.cpp
 Supported prebuilt backends (installer only offers matches for your OS/arch):
 - Windows: CPU, CUDA, Vulkan, SYCL, ROCm, and more
 - macOS: Apple Silicon (`Metal`) and Intel CPU
-- Linux: CPU, Vulkan, ROCm, OpenVINO, Lemonade ROCm (depends on architecture; some accelerators need vendor drivers)
+- Linux: CPU, Vulkan, SYCL, ROCm, OpenVINO, Lemonade ROCm (depends on architecture; some accelerators need vendor drivers)
 
 ## Quick Start
 

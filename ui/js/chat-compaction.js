@@ -34,27 +34,16 @@
     async function readSummary(response, signal) {
         if (!response.ok || !response.body) throw new Error(`Summary request failed (HTTP ${response.status}).`);
         const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "", content = "", finish = null, ended = false;
+        let content = "", finish = null;
         try {
-            while (!ended) {
-                signal.throwIfAborted();
-                const { done, value } = await reader.read();
-                buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-                const lines = buffer.split("\n");
-                buffer = lines.pop() || "";
-                if (done && buffer) lines.push(buffer);
-                for (const line of lines) {
-                    if (!line.trim().startsWith("data:")) continue;
-                    const data = line.trim().slice(5).trim();
-                    if (data === "[DONE]") { ended = true; break; }
-                    const event = JSON.parse(data);
-                    if (event.error) throw new Error(event.error.message || "Summary request failed.");
-                    const choice = event.choices?.[0];
-                    if (choice?.finish_reason) finish = choice.finish_reason;
-                    if (typeof choice?.delta?.content === "string") content += choice.delta.content;
-                }
-                if (done) break;
+            const events = window.LlamaGui.apiClient.readSseEvents(reader,
+                () => signal.throwIfAborted(), error => { throw error; });
+            for await (const event of events) {
+                if (event === "[DONE]") break;
+                if (event.error) throw new Error(event.error.message || "Summary request failed.");
+                const choice = event.choices?.[0];
+                if (choice?.finish_reason) finish = choice.finish_reason;
+                if (typeof choice?.delta?.content === "string") content += choice.delta.content;
             }
             signal.throwIfAborted();
             if (finish !== "stop" || !content.trim()) {

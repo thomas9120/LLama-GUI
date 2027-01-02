@@ -35,7 +35,7 @@ const document = {
 let response;
 let request;
 const context = vm.createContext({
-    window: {}, document,
+    window: {}, document, TextDecoder,
     fetch: async (url, options) => {
         requests++;
         request = { url, options };
@@ -79,6 +79,68 @@ function assertClean() {
     await assert.rejects(apiClient.fetchJson("/api/test"), /Request failed \(404\)/);
     response = new Error("aborted");
     await assert.rejects(apiClient.fetchJson("/api/test"), error => error === response);
+
+    // Exercise the production transport without DOM or network dependencies.
+    const encoder = new TextEncoder();
+    const events = async (wire, widths, strict = true) => {
+        const bytes = encoder.encode(wire);
+        let offset = 0, readCount = 0, errors = 0;
+        const reader = { read: async () => {
+            if (offset >= bytes.length) return { done: true };
+            const start = offset;
+            offset += widths[readCount++ % widths.length];
+            return { done: false, value: bytes.subarray(start, offset) };
+        } };
+        const values = [];
+        for await (const value of apiClient.readSseEvents(reader, () => {}, error => {
+            errors += 1;
+            if (strict) throw error;
+        })) {
+            values.push(JSON.parse(JSON.stringify(value)));
+            if (value === "[DONE]") break;
+        }
+        return { values, errors };
+    };
+    const wire = ': keepalive\r\n' +
+        'data: {"choices":[{\r\ndata: "delta":{"content":"中文 🌍"}}]}\r\n\r\n' +
+        'data: {"usage":{\r\ndata: "total_tokens":3}}\r\n\r\n' +
+        'data: [DONE]';
+    const expected = [{ choices: [{ delta: { content: "中文 🌍" } }] }, { usage: { total_tokens: 3 } }, "[DONE]"];
+    for (const widths of [[1], [2, 11, 3], [1000]]) {
+        assert.deepEqual(await events(wire, widths), { values: expected, errors: 0 });
+    }
+    // Existing line-only streams stay progressive; EOF flushes the last line.
+    assert.deepEqual((await events('data: {"n":1}\ndata: {"n":2}\ndata: [DONE]', [1])).values,
+        [{ n: 1 }, { n: 2 }, "[DONE]"]);
+    const bad = 'data: invalid\ndata: {"n":2}\ndata: [DONE]\n';
+    assert.deepEqual(await events(bad, [9], false), { values: [{ n: 2 }, "[DONE]"], errors: 1 });
+    await assert.rejects(events(bad, [9]), /JSON|Unexpected token/);
+    const brokenObject = 'data: {"broken":\ndata: {"n":2}\ndata: [DONE]\n';
+    assert.deepEqual(await events(brokenObject, [10], false), { values: [{ n: 2 }, "[DONE]"], errors: 1 });
+    // Only the unquoted SSE marker ends the stream. Non-object JSON, even
+    // when recovered from a truncated multi-line event, is not a chat event.
+    for (const payload of ['"[DONE]"', "null", "[]", "true", "42"]) {
+        const tail = `data: ${payload}\ndata: {"n":2}\ndata: [DONE]\n`;
+        assert.deepEqual(await events(tail, [1], false), { values: [{ n: 2 }, "[DONE]"], errors: 1 });
+        assert.deepEqual(await events('data: {"broken":\n' + tail, [5], false),
+            { values: [{ n: 2 }, "[DONE]"], errors: 2 });
+        await assert.rejects(events(tail, [1]), /JSON object/);
+    }
+    const progressiveReader = {
+        read: (() => {
+            const parts = ['data: {bad}\n', 'data: {"text":"unfinished\n', 'data: {bad}{\n', 'data: {"n":3}\n'];
+            return async () => {
+                assert.ok(parts.length, "must yield the next valid line without waiting for another read");
+                return { done: false, value: encoder.encode(parts.shift()) };
+            };
+        })(),
+    };
+    const progressive = apiClient.readSseEvents(progressiveReader, () => {}, () => {});
+    assert.deepEqual(JSON.parse(JSON.stringify((await progressive.next()).value)), { n: 3 });
+    await progressive.return();
+    // A nested line can itself be JSON; it still belongs to the enclosing event.
+    assert.deepEqual((await events('data: {"choices":[\ndata: {"delta":{"content":"x"}}\ndata: ]}\n\n', [5])).values,
+        [{ choices: [{ delta: { content: "x" } }] }]);
 
     for (const [action, expected] of [["confirm", true], ["cancel", false], ["escape", false], ["backdrop", false], ["enter-cancel", false], ["enter", true]]) {
         const pending = dialogs.confirmAction("<title>", "<message>", "Proceed");

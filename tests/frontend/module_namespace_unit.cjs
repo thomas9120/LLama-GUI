@@ -341,7 +341,7 @@ const facadeKeyContracts = {
         "updateCommandPreview",
         "validateDiskCacheNumericFlag",
     ],
-    apiClient: ["fetchJson"],
+    apiClient: ["fetchJson", "readSseEvents"],
     dialogs: ["confirmAction", "promptAction"],
     manager: [
         "configure",

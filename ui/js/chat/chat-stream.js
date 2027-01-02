@@ -410,7 +410,14 @@
         const body = I.buildChatBody(replacementIndex >= 0 ? S.chatMessages.slice(0, replacementIndex) : S.chatMessages, "", true);
         I.renderContextBudget({ message: body.web_search ? "Waiting for web results before measuring context…" : "Checking context before generating…" });
 
-        S.chatAbortController = new AbortController();
+        const abortController = new AbortController();
+        S.chatAbortController = abortController;
+        const checkActive = () => {
+            abortController.signal.throwIfAborted();
+            if (S.chatAbortController !== abortController || !I.workspaceMutationAllowed(ownerEpoch)) {
+                throw Object.assign(new Error("Chat ownership changed"), { name: "AbortError" });
+            }
+        };
         let bubble = null;
         let fullContent = "";
         let fullReasoning = "";
@@ -424,7 +431,7 @@
         try {
             // One date/time exchange per answer, then require a final response.
             for (let round = 0; round < 2; round += 1) {
-                S.chatAbortController.signal.throwIfAborted();
+                checkActive();
                 const toolCalls = [];
                 let roundFinishReason = "";
                 I.checkImageRequest(body);
@@ -432,10 +439,10 @@
                     method: "POST",
                     headers: S.getApiAuthorizationHeaders({ "Content-Type": "application/json" }),
                     body: JSON.stringify(body),
-                    signal: S.chatAbortController.signal,
+                    signal: abortController.signal,
                 });
 
-                if (!I.workspaceMutationAllowed(ownerEpoch)) throw Object.assign(new Error("Chat ownership changed"), { name: "AbortError" });
+                checkActive();
 
                 removeChatTypingIndicator();
 
@@ -449,101 +456,73 @@
                 }
                 bubble = renderChatMessage("assistant", "");
                 reader = resp.body.getReader();
-                const decoder = new TextDecoder();
-                let buffer = "";
                 let streamDone = false;
                 let receivedFinish = false;
-
-                while (!streamDone) {
-                    const { done, value } = await reader.read();
-                    if (!I.workspaceMutationAllowed(ownerEpoch)) throw Object.assign(new Error("Chat ownership changed"), { name: "AbortError" });
-                    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-                    const lines = buffer.split("\n");
-                    buffer = lines.pop() || "";
-                    if (done && buffer) {
-                        lines.push(buffer);
-                        buffer = "";
-                    }
-
-                    for (const line of lines) {
-                        const trimmed = line.trim();
-                        if (!trimmed || !trimmed.startsWith("data:")) continue;
-                        const data = trimmed.slice(5).trimStart();
-                        if (data === "[DONE]") {
-                            streamDone = true;
-                            setChatWebStatus(bubble, "");
-                            break;
-                        }
-
-                        let parsed;
-                        try {
-                            parsed = JSON.parse(data);
-                        } catch (e) {
-                            console.debug("Skipping malformed chat stream chunk", e);
-                            continue;
-                        }
-                        if (parsed.type === "context_budget") {
-                            I.renderContextBudget(parsed);
-                            continue;
-                        }
-                        if (parsed.type === "web_status") {
-                            setChatWebStatus(bubble, parsed.content || "");
-                            continue;
-                        }
-                        if (parsed.type === "web_sources") {
-                            responseSources = parsed.sources || [];
-                            S.streamingCheckpoint.sources = responseSources;
-                            I.requestWorkspaceCheckpoint({ reason: "response-progress" });
-                            renderChatSources(bubble, responseSources);
-                            continue;
-                        }
-                        if (parsed.error) {
-                            const message = parsed.error.message || "Unknown error";
-                            throw new Error(message);
-                        }
-                        const delta = parsed.choices?.[0]?.delta;
-                        const finishReason = parsed.choices?.[0]?.finish_reason;
-                        if (finishReason) {
-                            roundFinishReason = finishReason;
-                            receivedFinish = true;
-                            updateResponseMetadata(responseMetadata, parsed, finishReason);
-                            S.streamingCheckpoint.status = finishReason === "length" ? "length" : "complete";
-                            if (finishReason === "length") status = "length";
-                        }
-                        updateResponseMetadata(responseMetadata, parsed);
-                        S.streamingCheckpoint.metadata = responseMetadata;
-                        if (delta?.tool_calls !== undefined) {
-                            if (!body.tools?.length) throw new Error("The model requested a tool while Chat tools are disabled.");
-                            window.LlamaGui.chatTools.collectCalls(toolCalls, delta.tool_calls);
-                        }
-                        const reasoningDelta = I.getChatDeltaText(delta, ["reasoning_content", "reasoning"]);
-                        if (reasoningDelta) {
-                            fullReasoning += reasoningDelta;
-                            S.streamingCheckpoint.reasoning = fullReasoning;
-                            appendChatReasoningStreamToken(bubble, reasoningDelta);
-                            followChatOutput();
-                        }
-                        const contentDelta = I.getChatDeltaText(delta, ["content"]);
-                        if (contentDelta) {
-                            fullContent += contentDelta;
-                            S.streamingCheckpoint.content = fullContent;
-                            appendChatStreamToken(bubble, contentDelta);
-                            followChatOutput();
-                        }
-                        if (reasoningDelta || contentDelta) I.requestWorkspaceCheckpoint({ reason: "response-progress" });
-                    }
-                    if (done) {
-                        if (!streamDone && !receivedFinish) throw new Error("Connection closed before the response completed.");
+                const events = window.LlamaGui.apiClient.readSseEvents(reader, checkActive,
+                    error => console.debug("Skipping malformed chat stream chunk", error));
+                for await (const parsed of events) {
+                    if (parsed === "[DONE]") {
+                        streamDone = true;
+                        setChatWebStatus(bubble, "");
                         break;
                     }
+                    if (parsed.type === "context_budget") {
+                        I.renderContextBudget(parsed);
+                        continue;
+                    }
+                    if (parsed.type === "web_status") {
+                        setChatWebStatus(bubble, parsed.content || "");
+                        continue;
+                    }
+                    if (parsed.type === "web_sources") {
+                        responseSources = parsed.sources || [];
+                        S.streamingCheckpoint.sources = responseSources;
+                        I.requestWorkspaceCheckpoint({ reason: "response-progress" });
+                        renderChatSources(bubble, responseSources);
+                        continue;
+                    }
+                    if (parsed.error) {
+                        const message = parsed.error.message || "Unknown error";
+                        throw new Error(message);
+                    }
+                    const delta = parsed.choices?.[0]?.delta;
+                    const finishReason = parsed.choices?.[0]?.finish_reason;
+                    if (finishReason) {
+                        roundFinishReason = finishReason;
+                        receivedFinish = true;
+                        updateResponseMetadata(responseMetadata, parsed, finishReason);
+                        S.streamingCheckpoint.status = finishReason === "length" ? "length" : "complete";
+                        if (finishReason === "length") status = "length";
+                    }
+                    updateResponseMetadata(responseMetadata, parsed);
+                    S.streamingCheckpoint.metadata = responseMetadata;
+                    if (delta?.tool_calls !== undefined) {
+                        if (!body.tools?.length) throw new Error("The model requested a tool while Chat tools are disabled.");
+                        window.LlamaGui.chatTools.collectCalls(toolCalls, delta.tool_calls);
+                    }
+                    const reasoningDelta = I.getChatDeltaText(delta, ["reasoning_content", "reasoning"]);
+                    if (reasoningDelta) {
+                        fullReasoning += reasoningDelta;
+                        S.streamingCheckpoint.reasoning = fullReasoning;
+                        appendChatReasoningStreamToken(bubble, reasoningDelta);
+                        followChatOutput();
+                    }
+                    const contentDelta = I.getChatDeltaText(delta, ["content"]);
+                    if (contentDelta) {
+                        fullContent += contentDelta;
+                        S.streamingCheckpoint.content = fullContent;
+                        appendChatStreamToken(bubble, contentDelta);
+                        followChatOutput();
+                    }
+                    if (reasoningDelta || contentDelta) I.requestWorkspaceCheckpoint({ reason: "response-progress" });
                 }
+                if (!streamDone && !receivedFinish) throw new Error("Connection closed before the response completed.");
 
                 await reader.cancel().catch(e => console.debug("Failed to close chat stream reader", e));
                 reader = null;
                 // Conversation changes await this stream. Check abort after the last
                 // await before executing tools and removing the provisional message.
-                S.chatAbortController.signal.throwIfAborted();
-                if (!I.workspaceMutationAllowed(ownerEpoch)) throw Object.assign(new Error("Chat ownership changed"), { name: "AbortError" });
+                checkActive();
                 if (toolCalls.length || roundFinishReason === "tool_calls") {
                     if (round > 0) throw new Error("The model requested more tools instead of answering. Retry the reply.");
                     if (!toolCalls.length || roundFinishReason !== "tool_calls") {
@@ -573,7 +552,6 @@
 
             if (!fullContent && !fullReasoning) throw new Error("The server returned no answer.");
         } catch (e) {
-            removeChatTypingIndicator();
             if (e.name === "AbortError") {
                 status = "stopped";
             } else {
@@ -582,23 +560,25 @@
             }
         } finally {
             if (reader) await reader.cancel().catch((e) => console.debug("Failed to close chat stream reader", e));
-            removeChatTypingIndicator();
-            if (I.workspaceMutationAllowed(ownerEpoch)) {
-                S.streamingCheckpoint.status = status;
-                S.streamingCheckpoint.error = error;
-                finalizeAssistantResponse(fullContent, fullReasoning, responseSources, status, error, replacementIndex, responseMetadata, toolMessages, ownerEpoch);
-            }
-            S.chatStreaming = false;
-            S.chatAbortController = null;
-            I.showChatSendButton(true);
-            I.updateChatAvailability(I.isServerRunning());
-            if (S.chatScrollState?.follow) followChatOutput();
-            else updateChatJumpButton(true);
-            if (status !== "failed") I.scheduleContextPreview(true);
-            const chatInput = document.getElementById("chat-input");
-            if (chatInput) chatInput.focus();
-            I.notifyWorkspaceChange();
         }
+        // A reset or transfer may have installed a different checkpoint while
+        // the last read (or reader cancellation) was pending.
+        if (S.chatAbortController !== abortController) return false;
+        removeChatTypingIndicator();
+        if (I.workspaceMutationAllowed(ownerEpoch)) {
+            S.streamingCheckpoint.status = status;
+            S.streamingCheckpoint.error = error;
+            finalizeAssistantResponse(fullContent, fullReasoning, responseSources, status, error, replacementIndex, responseMetadata, toolMessages, ownerEpoch);
+        }
+        S.chatStreaming = false;
+        S.chatAbortController = null;
+        I.showChatSendButton(true);
+        I.updateChatAvailability(I.isServerRunning());
+        if (S.chatScrollState?.follow) followChatOutput();
+        else updateChatJumpButton(true);
+        if (status !== "failed") I.scheduleContextPreview(true);
+        document.getElementById("chat-input")?.focus();
+        I.notifyWorkspaceChange();
         return I.workspaceMutationAllowed(ownerEpoch);
     }
 
